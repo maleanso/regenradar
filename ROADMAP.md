@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 27.11.2026
+Stand: 01.12.2026
 
 ## Phase 1 – Proof of Concept (−3 h bis +6 h)
 
@@ -33,9 +33,13 @@ Umsetzung im Repo meteocam, erst nach «entwickle».
 - [x] R5. Mobil gut bedienbar (iPhone, iPad, EFB)
 - [x] R6. Gut sichtbare **Warnung zum Alter der Daten** (Zeitpunkt der letzten Messung und des Modelllaufs, auffällig wenn veraltet) mit Hinweis **«nur für Versuchszwecke»**
 
+## Darstellung – Wünsche von Chris (01.12.2026)
+
+- [ ] D1. **Vergleich «roh» gegen «geglättet»**: Radar (1 km) und Modell je einmal ohne und einmal mit Glättung rendern, Beispielbilder derselben Zeit nebeneinander (Zoom Schweiz und Zoom Region, z. B. Alpnach). Chris entscheidet danach. Wichtig: Glättung sieht feiner aus, ist aber **nicht genauer** – falls gewählt, in der Legende transparent machen. Umsetzung erst nach «entwickle».
+
 ## Phase 2 – Ideen (noch nicht freigegeben)
 
 - Längere Vorausschau mit ICON-Modellniederschlag (ICON-CH1/CH2)
 - Alternative Ausführung statt GitHub Actions: Cloudflare Container oder kleiner VPS (siehe ADR 0001)
-- Low-Level-Wind (vorerst bewusst weggelassen)
+- Wind: **keine Höhenwinde**; höchstens gemessener Wind von Bodenstationen (SwissMetNet, 10-min-Werte) als Punkte auf der Karte (Chris, 01.12.2026)
 - Niederschlagstyp (Regen/Schnee) und Hagel wie in der MeteoSchweiz-App (Datenquelle offen)
