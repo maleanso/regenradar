@@ -10,7 +10,9 @@ Stand: 01.12.2026
   - [x] INCA: nicht frei verfügbar → ADR 0002 (Hochrechnung 0–2 h + ICON-CH1 2–6 h, INCA anfragen)
   - [x] ICON-CH1 `TOT_PREC` an echter Datei geprüft (27.11.2026)
   - [x] Farbskala MeteoSchweiz aus App-Legende (freigegeben 27.11.2026)
-  - [x] Anfrage INCA an MeteoSchweiz via Kontaktformular gesendet (Chris, 01.12.2026) – Antwort ausstehend
+  - [x] Anfrage INCA an MeteoSchweiz via Kontaktformular gesendet (Chris, 01.12.2026)
+  - Antwort 02.12.2026 (Ticket INC000002382281): INCA nur via SFTP, NetCDF, Zugang mit ed25519 Public-Key, einmalig CHF 220.– exkl. MwSt., keine SLA, wird nach Erscheinen des Nachfolgers (Open Data) mit mind. 1 Monat Vorankündigung abgeschaltet. Alternative E4 Lokalprognosen = Punktdaten (~6000 Orte), nicht für die Karte.
+  - [ ] Rückfragen gesendet (Kosten Nachfolger, IP-Beschränkung wegen GitHub Actions, Abrufintervall, Schlüsseltausch) – Antwort ausstehend
 - [x] 3. Pipeline: Dateien → PNG + `index.json` (27.11.2026, Branch `feat/pipeline`, 18 Tests)
   - [ ] 3b. Eigene Hochrechnung aus dem Radar 0–2 h (pysteps), danach Modell ab +2 h (ADR 0002)
   - Umrechnung in mm/h, Umprojektion nach EPSG:3857, transparente PNG mit Farbskala
