@@ -128,3 +128,24 @@ am 27.11.2026, Farben per Pixel-Messung abgelesen (einheitliche Flächen). Keine
 - **Unter 0,2 mm/h: transparent** (wie in der App). NaN (keine Radardaten): transparent.
 - Deckkraft der Farben im Bild: voll; Transparenz regelt meteocam beim Anzeigen (Entscheid bei der Integration).
 - Freigabe durch Chris: **erteilt 27.11.2026**.
+
+## INCA-Nowcast über SFTP (geprüft 09.12.2026)
+
+Zugang bestellt (Ticket INC000002382281), Abruf über GitHub Actions, Schlüssel = Secret `INCA_SSH_KEY`.
+
+- Server `sftpnew.meteoswiss.ch`, Port 22, Benutzer `sftp_ogd_ro`, Verzeichnis `/sftp/ogd/` (Hauptverzeichnis)
+- Host-Key ED25519 `SHA256:5H3HZqBMLmHpysTR2FC+ZvAMfZvuLRHJDxNojjzbe0I` (vom Mac gelesen 09.12.2026, beim ersten Abruf über GitHub vergleichen und in `known_hosts` fest hinterlegen)
+- Angebot im Verzeichnis: INCA `RP`, `NT`, `PN` (alle 5 min, ca. 7 Tage zurück), `TT`, `TD`, `TG`, `CT`, `CL`, `CM`, `CH` (alle 10 min); Radar `RZC`, `CPC`, `BZC`/`MZC` (Hagel); Unterordner `BZC`, `MZC`, `BZCH`, `MZCH`, `RadarArchive`, `realtime`. **Kein `RR`** und kein Wind.
+
+### Datei `RP_INCA_YYYYMMDDHHMM.nc` (Beispiel 202612091625)
+
+| Eigenschaft | Wert |
+|---|---|
+| Format | NetCDF4, CF-1.6, ca. 9 MB |
+| Variable | `RP` float32, mm/h, «Total precipitation rate (radar based nowcasting)», `_FillValue` −999 |
+| Dimensionen | `time` 73 × `chy` 640 × `chx` 710 |
+| Zeit | `seconds since <Dateizeit>`, 5-min-Schritte, 0 … +6 h (Dateizeit = UTC, Analysezeit) |
+| Gitter | 1 km, **LV03 / EPSG:21781** (nicht LV95!), Zellmitten x 255 500 … 964 500, y −159 500 … 479 500, y aufsteigend (Zeile 0 = Süden) |
+| Werte | in Schritten von 0,12 mm/h, im Beispiel keine Fehlwerte |
+
+Folgen für die Pipeline: Umprojektion von EPSG:21781 (nicht 2056), Zeilen spiegeln, Gebiet grösser als Radar (Ränder ggf. ausserhalb des Kartenausschnitts).
