@@ -161,6 +161,8 @@ def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: R
     """Render the newest INCA run when it is at least `nowcast_every` newer than the stored one."""
     stored = stored_nowcast_runs(store)
     last = stored[-1] if stored else None
+    if last is not None and now - last < s.nowcast_every:
+        return last  # a run that is new enough cannot exist yet: skip the SFTP login
     with inca.Sftp() as conn:
         found = inca.newest(conn.names())
         if found is None:
