@@ -15,7 +15,8 @@ Stand: 01.12.2026
   - [x] Rückfragen beantwortet (08.12.2026): Nachfolger kommt über die Open-Data-API (kein SFTP mehr), keine IP-Beschränkung, Daten alle 5 min neu und 48 h verfügbar, Schlüsseltausch kostet mind. CHF 82.50
   - [x] Entscheid Chris (08.12.2026): INCA bestellen, Abruf über GitHub Actions. ed25519-Schlüssel auf dem Mac erzeugt (Kommentar `regenradar-inca`), privater Teil im Passwortmanager und als GitHub-Secret `INCA_SSH_KEY`
   - [x] Public-Key + Rechnungsadresse an MeteoSchweiz gesendet (08.12.2026)
-  - [ ] Zugangsangaben abwarten: Host, Port, User, Verzeichnis, Host-Key-Fingerprint
+  - Antwort 09.12.2026: Port 22, Daten im Hauptverzeichnis, kein Host-Key-Fingerprint publiziert (→ selbst auslesen, über zwei Netze vergleichen, in known_hosts fest hinterlegen)
+  - [ ] Zugangsangaben abwarten: Servername und Benutzername
   - [ ] Danach: INCA-Abruf in die Pipeline einbauen (erst nach «entwickle»), ersetzt die eigene Hochrechnung 3b
 - [x] 3. Pipeline: Dateien → PNG + `index.json` (27.11.2026, Branch `feat/pipeline`, 18 Tests)
   - [ ] 3b. Eigene Hochrechnung aus dem Radar 0–2 h (pysteps), danach Modell ab +2 h (ADR 0002)
