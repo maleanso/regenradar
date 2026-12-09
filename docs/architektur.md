@@ -8,7 +8,7 @@ Stand: 27.11.2026 (Pipeline v0.1.0)
 MeteoSchweiz STAC-API                 GitHub Actions (Cron, alle 5–10 min)
 data.geo.admin.ch/api/stac/v1   ──►   pipeline/ (Python)
   · Radar PRECIP (5 min)                · neueste Dateien holen
-  · Nowcast RR-INCA (10 min)            · in mm/h umrechnen
+  · ICON-CH1 (Rückfallebene)           · in mm/h umrechnen
                                         · nach EPSG:3857 umprojizieren
                                         · PNG mit Farbskala MeteoSchweiz
                                         · index.json schreiben, alte Bilder löschen
@@ -36,6 +36,7 @@ data.geo.admin.ch/api/stac/v1   ──►   pipeline/ (Python)
 ```
 index.json                                  Übersicht (max-age 30 s)
 radar/20261127T0955Z.png                    Radar, Zeit = Ende des 5-min-Intervalls (UTC)
+nowcast/20261209T1625Z/20261209T1700Z.png   INCA-Lauf 16:25 UTC, Prognose für 17:00 UTC (5-min-Schritt)
 model/20261127T0600Z/20261127T1200Z.png     ICON-Lauf 06 UTC, Stunde 11–12 UTC (Zeit = Ende)
 ```
 
@@ -67,16 +68,19 @@ PNG: Palettenbild 1486 × 1260 px, Web Mercator, Pixel 720 m (≈ 500 m am Boden
 
 - `bounds` = Leaflet-Grenzen `[[Süd, West], [Nord, Ost]]` für `L.imageOverlay` (Bild ist bereits Web Mercator).
 - `url` ist relativ zu `index.json`.
-- `time` = Ende des Intervalls, `from` = Beginn. `kind` = `radar` | `model` (später `extrapolation`, ADR 0002).
+- `time` = Ende des Intervalls, `from` = Beginn. `kind` = `radar` | `nowcast` | `model` (ADR 0003).
+- `nowcast` = {name, run, interval_min, note} oder `null`; Nowcast-Bilder folgen auf das letzte Radarbild, Modellbilder nur danach.
 - Alter der Daten für die Warnung in meteocam (R6): `radar.latest` und `model.run` gegenüber der Uhrzeit des Geräts.
 
 ## Ablauf eines Laufs (`regenradar run`)
 
 1. Radar: Tages-Item(s) per STAC lesen, alle `rzc`-Dateien der letzten 3 h, die noch fehlen, holen und rendern.
+1b. Nowcast (nur mit `INCA_SSH_KEY`): neueste `RP_INCA_*.nc` per SFTP; ist sie ≥ 10 min neuer als der gespeicherte Lauf,
+   alle Schritte nach dem letzten Radarbild bis +6 h rendern. Fehler → letzter Lauf bleibt (bis 45 min alt).
 2. Modell: neuesten ICON-CH1-Lauf wählen, der alle Stunden von jetzt bis +6 h hat (sonst den vorherigen);
    fehlende Stunden rendern. Bei Fehler bleibt der zuletzt gespeicherte Lauf in Gebrauch.
 3. `index.json` schreiben.
-4. Aufräumen: Radar älter als 3 h 15 min, Modellbilder anderer Läufe.
+4. Aufräumen: Radar älter als 3 h 15 min, Modellbilder anderer Läufe, Nowcast ausser den zwei neuesten Läufen.
 
 Cache (`--cache`, Standard `~/.cache/regenradar`): Umrechnungs-Indizes und ICON-Koordinaten (einmal 37 MB).
 Erster Lauf ca. 30 s, danach wenige Sekunden.

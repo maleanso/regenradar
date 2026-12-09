@@ -19,9 +19,10 @@ Stand: 01.12.2026
   - [x] Zugang erhalten und vom Mac getestet (09.12.2026), Beispieldatei RP geprüft → `docs/daten.md`. Achtung: kein `RR`, dafür `RP` (5 min, 0–6 h, LV03)
   - [ ] MeteoSchweiz kurz bestätigen, dass der Zugriff klappt (Chris)
   - [ ] Ersten Abruf über GitHub Actions: Host-Key vergleichen
-  - [ ] Danach: INCA-Abruf in die Pipeline einbauen (erst nach «entwickle»), ersetzt die eigene Hochrechnung 3b
+  - [x] INCA-Abruf in die Pipeline eingebaut (09.12.2026, Branch `feat/inca`, ADR 0003) – ersetzt 3b
+  - [ ] meteocam: Nowcast-Bilder in der Ebene «Regen» anzeigen (heute nur `radar`)
 - [x] 3. Pipeline: Dateien → PNG + `index.json` (27.11.2026, Branch `feat/pipeline`, 18 Tests)
-  - [ ] 3b. Eigene Hochrechnung aus dem Radar 0–2 h (pysteps), danach Modell ab +2 h (ADR 0002)
+  - [~] 3b. Eigene Hochrechnung aus dem Radar – entfällt, ersetzt durch INCA (ADR 0003)
   - Umrechnung in mm/h, Umprojektion nach EPSG:3857, transparente PNG mit Farbskala
   - `index.json` mit Zeitstempel, Art (Messung/Prognose), Ausdehnung (Bounds), Quelle
   - Alte Bilder ausserhalb −3 h löschen

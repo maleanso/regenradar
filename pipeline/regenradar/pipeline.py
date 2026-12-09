@@ -1,4 +1,4 @@
-"""One pipeline run: new radar frames, newest ICON run, index.json, clean-up."""
+"""One pipeline run: new radar frames, newest INCA nowcast, newest ICON run, index.json, clean-up."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, http, icon, radar
+from . import __version__, http, icon, inca, radar
 from .colors import legend
 from .grid import TargetGrid
 from .render import to_png
@@ -21,6 +21,7 @@ DISCLAIMER = "Kein offizielles Flugwetterprodukt – nur für Versuchszwecke."
 _STAMP = "%Y%m%dT%H%MZ"
 _RADAR_KEY = re.compile(r"^radar/(\d{8}T\d{4}Z)\.png$")
 _MODEL_KEY = re.compile(r"^model/(\d{8}T\d{4}Z)/(\d{8}T\d{4}Z)\.png$")
+_NOWCAST_KEY = re.compile(r"^nowcast/(\d{8}T\d{4}Z)/(\d{8}T\d{4}Z)\.png$")
 
 
 def iso(t: datetime) -> str:
@@ -43,6 +44,10 @@ def model_key(run: datetime, end: datetime) -> str:
     return f"model/{stamp(run)}/{stamp(end)}.png"
 
 
+def nowcast_key(run: datetime, t: datetime) -> str:
+    return f"nowcast/{stamp(run)}/{stamp(t)}.png"
+
+
 @dataclass
 class Settings:
     history: timedelta = timedelta(hours=3)
@@ -50,6 +55,10 @@ class Settings:
     # Model frames start right after "now" until the own radar extrapolation exists (ADR 0002: later +2 h).
     model_start: timedelta = timedelta(0)
     keep_margin: timedelta = timedelta(minutes=15)
+    # INCA: a new file comes every 5 min; rendering every second one halves the R2 writes
+    # (about 70 PNG per run). A run older than nowcast_max_age is no longer shown.
+    nowcast_every: timedelta = timedelta(minutes=10)
+    nowcast_max_age: timedelta = timedelta(minutes=45)
     grid: TargetGrid = field(default_factory=TargetGrid)
 
 
@@ -59,6 +68,8 @@ class Report:
     radar_errors: int = 0
     model_new: int = 0
     model_run: datetime | None = None
+    nowcast_new: int = 0
+    nowcast_run: datetime | None = None
     deleted: int = 0
     notes: list[str] = field(default_factory=list)
 
@@ -132,7 +143,52 @@ def update_model(store: Store, now: datetime, s: Settings, cache: Path, rep: Rep
     return run
 
 
-def build_index(store: Store, now: datetime, s: Settings, run: datetime | None) -> dict:
+def stored_nowcast_runs(store: Store) -> list[datetime]:
+    runs = set()
+    for key in store.keys("nowcast/"):
+        m = _NOWCAST_KEY.match(key)
+        if m:
+            runs.add(unstamp(m.group(1)))
+    return sorted(runs)
+
+
+def radar_latest(store: Store) -> datetime | None:
+    times = [unstamp(m.group(1)) for k in store.keys("radar/") if (m := _RADAR_KEY.match(k))]
+    return max(times) if times else None
+
+
+def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: Report) -> datetime | None:
+    """Render the newest INCA run when it is at least `nowcast_every` newer than the stored one."""
+    stored = stored_nowcast_runs(store)
+    last = stored[-1] if stored else None
+    with inca.Sftp() as conn:
+        found = inca.newest(conn.names())
+        if found is None:
+            rep.notes.append("nowcast: no RP_INCA file on the server")
+            return last
+        run, name = found
+        if last is not None and run - last < s.nowcast_every:
+            return last
+        fld = inca.read_field(conn.get(name))
+    if fld.run != run:
+        rep.notes.append(f"nowcast {name}: file time {iso(fld.run)} differs from name")
+    res = inca.Resampler(fld, s.grid, cache)
+    start = radar_latest(store) or now
+    existing = store.keys(f"nowcast/{stamp(fld.run)}/")
+    for i, t in enumerate(fld.times):
+        if t <= start or t > now + s.ahead:
+            continue
+        key = nowcast_key(fld.run, t)
+        if key in existing:
+            continue
+        store.put(key, to_png(res.step(i)), "image/png", PNG_CACHE)
+        rep.nowcast_new += 1
+    rep.nowcast_run = fld.run
+    return fld.run
+
+
+def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
+                nowcast_run: datetime | None = None) -> dict:
     frames = []
     radar_times = []
     for key in store.keys("radar/"):
@@ -143,6 +199,25 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None) 
                 radar_times.append(t)
     for t in sorted(radar_times):
         frames.append({"time": iso(t), "from": iso(t - timedelta(minutes=5)), "kind": "radar", "url": radar_key(t)})
+    last_radar = max(radar_times) if radar_times else now
+
+    nowcast = None
+    model_after = now + s.model_start
+    if nowcast_run is not None and now - nowcast_run <= s.nowcast_max_age:
+        times = []
+        for key in store.keys(f"nowcast/{stamp(nowcast_run)}/"):
+            m = _NOWCAST_KEY.match(key)
+            if m:
+                t = unstamp(m.group(2))
+                if last_radar < t <= now + s.ahead:
+                    times.append(t)
+        for t in sorted(times):
+            frames.append({"time": iso(t), "from": iso(t - timedelta(minutes=5)), "kind": "nowcast",
+                           "url": nowcast_key(nowcast_run, t)})
+        if times:
+            model_after = max(model_after, max(times))
+            nowcast = {"name": "INCA (MeteoSchweiz)", "run": iso(nowcast_run), "interval_min": 5,
+                       "note": "Radarbasierte Kurzfristprognose, keine Messung"}
 
     model = None
     if run is not None:
@@ -151,7 +226,7 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None) 
             m = _MODEL_KEY.match(key)
             if m:
                 end = unstamp(m.group(2))
-                if end > now + s.model_start and end - timedelta(hours=1) < now + s.ahead:
+                if end > model_after and end - timedelta(hours=1) < now + s.ahead:
                     ends.append(end)
         for end in sorted(ends):
             frames.append({"time": iso(end), "from": iso(end - timedelta(hours=1)), "kind": "model", "url": model_key(run, end)})
@@ -171,12 +246,14 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None) 
         "unit": "mm/h",
         "radar": {"latest": iso(max(radar_times)) if radar_times else None, "interval_min": 5,
                   "note": "Momentane Regenrate aus dem Radar-Komposit (PRECIP)"},
+        "nowcast": nowcast,
         "model": model,
         "frames": frames,
     }
 
 
-def prune(store: Store, now: datetime, s: Settings, run: datetime | None) -> int:
+def prune(store: Store, now: datetime, s: Settings, run: datetime | None,
+          nowcast_run: datetime | None = None) -> int:
     old = []
     limit = now - s.history - s.keep_margin
     for key in store.keys("radar/"):
@@ -186,17 +263,37 @@ def prune(store: Store, now: datetime, s: Settings, run: datetime | None) -> int
     if run is not None:  # keep model frames only for the run that is in use
         keep = f"model/{stamp(run)}/"
         old.extend(k for k in store.keys("model/") if not k.startswith(keep))
+    if nowcast_run is not None:
+        # keep the previous run too: open pages may still hold an index that points to it
+        keep_runs = {r for r in stored_nowcast_runs(store) if r <= nowcast_run}
+        keep_runs = set(sorted(keep_runs)[-2:])
+        for key in store.keys("nowcast/"):
+            m = _NOWCAST_KEY.match(key)
+            if m and (unstamp(m.group(1)) not in keep_runs or unstamp(m.group(2)) < limit):
+                old.append(key)
     if old:
         store.delete(sorted(old))
     return len(old)
 
 
 def run_once(store: Store, cache: Path, now: datetime | None = None, s: Settings | None = None,
-             with_model: bool = True) -> Report:
+             with_model: bool = True, with_nowcast: bool | None = None) -> Report:
     now = now or datetime.now(timezone.utc)
     s = s or Settings()
     rep = Report()
     update_radar(store, now, s, cache, rep)
+    if with_nowcast is None:
+        with_nowcast = inca.configured()
+    nc_run = None
+    if with_nowcast:
+        try:
+            nc_run = update_nowcast(store, now, s, cache, rep)
+        except Exception as exc:  # SFTP down must not stop radar and model
+            rep.notes.append(f"nowcast: {exc}")
+            runs = stored_nowcast_runs(store)
+            nc_run = runs[-1] if runs else None
+            if nc_run is not None:
+                rep.notes.append(f"nowcast: keeping stored run {iso(nc_run)}")
     run = None
     if with_model:
         try:
@@ -207,10 +304,10 @@ def run_once(store: Store, cache: Path, now: datetime | None = None, s: Settings
             run = newest_stored_run(store, now)
             if run is not None:
                 rep.notes.append(f"model: keeping stored run {iso(run)}")
-    index = build_index(store, now, s, run)
+    index = build_index(store, now, s, run, nc_run)
     store.put("index.json", json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode(),
               "application/json; charset=utf-8", INDEX_CACHE)
-    rep.deleted = prune(store, now, s, run)
+    rep.deleted = prune(store, now, s, run, nc_run)
     return rep
 
 

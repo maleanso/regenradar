@@ -5,6 +5,15 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Added
+- INCA-Nowcast (`RP`, 5-min-Schritte bis +6 h, 1 km) über den SFTP-Server von MeteoSchweiz (`pipeline/regenradar/inca.py`,
+  ADR 0003): Bilder `nowcast/<lauf>/<zeit>.png`, `index.json` mit `nowcast` und `kind` = `nowcast`
+- Befehl `regenradar inca-check` und Workflow `inca-check` (prüft Zugang und Host-Key von GitHub aus)
+- Option `--no-nowcast`; ohne Secret `INCA_SSH_KEY` läuft die Pipeline wie bisher
+
+### Changed
+- ICON-Modellbilder nur noch nach dem letzten Nowcast-Bild (Rückfallebene)
+
 ## [0.1.0] - 2026-11-27
 
 ### Added
