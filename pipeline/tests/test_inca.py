@@ -152,6 +152,9 @@ def test_nowcast_failure_keeps_stored_run_and_prune_keeps_two_runs(tmp_path, mon
     for r in (old, prev, RUN):
         store.put(nowcast_key(r, NOW + timedelta(minutes=30)), b"x", "image/png", "")
     rep = run_once(store, tmp_path / "cache", now=NOW, s=small_settings(), with_model=False, with_nowcast=True)
+    assert not rep.notes  # stored run is fresh: no SFTP login at all
+    later = NOW + timedelta(minutes=15)
+    rep = run_once(store, tmp_path / "cache", now=later, s=small_settings(), with_model=False, with_nowcast=True)
     assert any("sftp down" in n for n in rep.notes)
     assert pipeline.stored_nowcast_runs(store) == [prev, RUN]
     idx = json.loads((tmp_path / "index.json").read_text())
