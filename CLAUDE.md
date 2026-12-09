@@ -27,7 +27,7 @@ Owner: Chris (maleanso). Repo is **public**, **no licence** (all rights reserved
 
 - Code, code comments, commit messages: **English**. Docs and UI texts: **German**.
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`, `ci:`), scopes `pipeline`, `docs`, `ci`.
-- Semantic Versioning, `CHANGELOG.md` (Keep a Changelog), tag `vX.Y.Z` on every release.
+- Semantic Versioning, `CHANGELOG.md` (Keep a Changelog), tag `vX.Y.Z` on every release – set automatically by `.github/workflows/auto-tag.yml` (release commit must be named `chore: release vX.Y.Z`, CHANGELOG heading `## [X.Y.Z] - date`).
 - Architecture decisions as short ADRs in `docs/entscheide/`.
 - Tests with pytest, small sample files in `pipeline/tests/data/`.
 - Python only; no libraries with licence fees or watermarks (e.g. no WeatherLayers GL).
@@ -64,3 +64,4 @@ Owner: Chris (maleanso). Repo is **public**, **no licence** (all rights reserved
 - 2026-12-09 17:56: Chris «deploy» → v0.2.0 = `feat/inca` on `main` (fast-forward, includes `docs/roadmap-glaettung`). Tag v0.2.0 to be created by Chris on GitHub (proxy blocks tag pushes). meteocam `dev/rr-nowcast` deployed right after (v0.147.0).
 - 2026-12-09 18:23: Chris «entwickle» IB-139 (meteocam roadmap) = D1 → branch `feat/smooth` (based on main v0.2.0): `smooth.py` (`Geometry`, `Sampler`: Gaussian σ 0.6 cells + bilinear `map_coordinates`, NaN holes nearest, `PIXEL_M` 360), `radar.geometry`/`inca.geometry`, `Settings.smooth` (default True) + grid 360 m (2970×2519), `pipeline.sampler` (one in-memory sampler per geometry), index `smooth`/`smooth_note`; comparison image sent to Chris; 27 tests; real local run 36 radar + 71 nowcast in 69 s, 6.5 MB (≈ 60 kB/frame). Not on `main`.
 - 2026-12-09 19:04: Chris «deploy» → v0.3.0 = `feat/smooth` on `main` (fast-forward). Tag v0.3.0 to be created by Chris on GitHub. meteocam `dev/ib-139-141` deployed right after (v0.148.0).
+- 2026-12-09 19:14: tags could not be pushed or created via API from the session → workflow `auto-tag.yml` (branch `ci/auto-tag`): tags every CHANGELOG version without a tag on its `chore: release` commit (backfills v0.1.0–v0.3.0). Needs «deploy».

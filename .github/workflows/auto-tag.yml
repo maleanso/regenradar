@@ -1,0 +1,40 @@
+# Release tags without manual work (the Claude session cannot push tags):
+# on every push to main, each version in CHANGELOG.md («## [X.Y.Z] - date») that has no tag yet
+# gets tag vX.Y.Z + a GitHub release on its commit «chore: release vX.Y.Z» (notes = CHANGELOG section).
+# Pushes without a new version do nothing.
+name: auto-tag
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag missing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versions=$(grep -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tac)
+          for v in $versions; do
+            if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then continue; fi
+            sha=$(git log --format=%H -1 --grep="^chore: release v$v\$" || true)
+            if [ -z "$sha" ]; then echo "v$v: no release commit found – skipped"; continue; fi
+            awk -v v="$v" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on { print }' CHANGELOG.md > notes.md
+            [ -s notes.md ] || echo "Version $v" > notes.md
+            gh release create "v$v" --target "$sha" --title "v$v" --notes-file notes.md
+            echo "v$v tagged on $sha"
+          done
