@@ -40,7 +40,7 @@ nowcast/20261209T1625Z/20261209T1700Z.png   INCA-Lauf 16:25 UTC, Prognose für 1
 model/20261127T0600Z/20261127T1200Z.png     ICON-Lauf 06 UTC, Stunde 11–12 UTC (Zeit = Ende)
 ```
 
-PNG: Palettenbild 1486 × 1260 px, Web Mercator, Pixel 720 m (≈ 500 m am Boden), Index 0 transparent,
+PNG: Palettenbild 2970 × 2519 px, Web Mercator, Pixel 360 m (≈ 250 m am Boden; geglättet, siehe unten), Index 0 transparent,
 1–9 = Farbstufen MeteoSchweiz. Dateinamen enthalten die Zeit → `immutable`, werden nie überschrieben.
 
 ## index.json
@@ -54,7 +54,8 @@ PNG: Palettenbild 1486 × 1260 px, Web Mercator, Pixel 720 m (≈ 500 m am Boden
   "disclaimer": "Kein offizielles Flugwetterprodukt – nur für Versuchszwecke.",
   "crs": "EPSG:3857",
   "bounds": [[43.697316, 2.79412], [49.300004, 12.405375]],
-  "size": [1486, 1260],
+  "size": [2970, 2519],
+  "smooth": true,
   "unit": "mm/h",
   "legend": [{"from": 0.2, "to": 1.0, "color": "#9B7D96"}, "…", {"from": 60.0, "to": null, "color": "#AF00DC"}],
   "radar": {"latest": "2026-11-27T10:05:00Z", "interval_min": 5, "note": "Momentane Regenrate …"},
@@ -93,3 +94,12 @@ Erster Lauf ca. 30 s, danach wenige Sekunden.
 - Getrennte Repos, keine gemeinsamen Secrets.
 - meteocam liest nur öffentliche URLs (Bilder + `index.json`).
 - Der private Kamerabild-Bucket von meteocam wird von diesem Repo nie berührt.
+
+## Glättung (IB-139, ab v0.3.0)
+
+Radar und INCA werden nicht mehr als 1-km-Pixel gezeichnet: das Feld wird leicht weichgezeichnet
+(Gauss, σ = 0,6 km) und bilinear auf ein 360-m-Mercator-Gitter gerechnet, erst dann eingefärbt
+(`pipeline/regenradar/smooth.py`). Ergibt runde Ränder wie in der MeteoSchweiz-App.
+**Sieht feiner aus, ist nicht genauer** – `index.json` meldet `smooth` und `smooth_note`.
+Ohne Glättung (`Settings.smooth = False`) gilt der alte Weg (nächste Zelle, 720-m-Pixel).
+Kosten: PNG ca. 2,5× grösser (rund 60 kB statt 20 kB pro Bild), Lauf mit 107 Bildern ca. 70 s.

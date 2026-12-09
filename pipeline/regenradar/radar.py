@@ -98,6 +98,14 @@ def read_field(data: bytes) -> RadarField:
     return RadarField(t, rate, round(x0 / dx) * dx, round(y0 / dy) * dy, dx, dy)
 
 
+def geometry(field: RadarField):
+    """Source geometry for smooth sampling (cell centres, row 0 = north)."""
+    from .smooth import Geometry
+
+    rows, cols = field.rate.shape
+    return Geometry("EPSG:2056", field.x0 + field.dx / 2, field.y0 - field.dy / 2, field.dx, -field.dy, rows, cols)
+
+
 def _index(field: RadarField, grid: TargetGrid) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     mx, my = grid.centres()
     to_lv95 = Transformer.from_crs("EPSG:3857", "EPSG:2056", always_xy=True)

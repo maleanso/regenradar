@@ -5,6 +5,9 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Changed
+- Regen mit weichen Rändern wie in der MeteoSchweiz-App (IB-139): 1-km-Feld leicht geglättet und bilinear auf 360-m-Pixel gerechnet; `index.json` mit `smooth`/`smooth_note` (sieht feiner aus, ist nicht genauer)
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

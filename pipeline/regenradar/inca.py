@@ -152,6 +152,14 @@ def read_field(data: bytes) -> NowcastField:
     return NowcastField(base, times, rate, float(x[0]), float(y[0]), dx, dy)
 
 
+def geometry(field: NowcastField):
+    """Source geometry for smooth sampling (cell centres, row 0 = south)."""
+    from .smooth import Geometry
+
+    _, rows, cols = field.rate.shape
+    return Geometry("EPSG:21781", field.x0, field.y0, field.dx, field.dy, rows, cols)
+
+
 def _index(field: NowcastField, grid: TargetGrid) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     mx, my = grid.centres()
     to_lv03 = Transformer.from_crs("EPSG:3857", "EPSG:21781", always_xy=True)

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, http, icon, inca, radar
+from . import __version__, http, icon, inca, radar, smooth
 from .colors import legend
 from .grid import TargetGrid
 from .render import to_png
@@ -59,7 +59,9 @@ class Settings:
     # (about 70 PNG per run). A run older than nowcast_max_age is no longer shown.
     nowcast_every: timedelta = timedelta(minutes=10)
     nowcast_max_age: timedelta = timedelta(minutes=45)
-    grid: TargetGrid = field(default_factory=TargetGrid)
+    # IB-139: soft edges – 1 km field blurred + bilinear onto a finer grid (looks finer, not more accurate)
+    smooth: bool = True
+    grid: TargetGrid = field(default_factory=lambda: TargetGrid(pixel_m=smooth.PIXEL_M))
 
 
 @dataclass
@@ -74,6 +76,23 @@ class Report:
     notes: list[str] = field(default_factory=list)
 
 
+_SAMPLERS: dict[tuple, smooth.Sampler] = {}
+
+
+def sampler(geo: smooth.Geometry, grid: TargetGrid) -> smooth.Sampler:
+    key = (geo, grid.key())
+    if key not in _SAMPLERS:
+        _SAMPLERS.clear()  # one geometry per source and run is enough; keep memory low
+        _SAMPLERS[key] = smooth.Sampler(geo, grid)
+    return _SAMPLERS[key]
+
+
+def render_radar(fld: radar.RadarField, s: Settings, cache: Path) -> np.ndarray:
+    if s.smooth:
+        return sampler(radar.geometry(fld), s.grid).sample(fld.rate)
+    return radar.resample(fld, s.grid, cache)
+
+
 def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Report) -> None:
     existing = store.keys("radar/")
     for f in radar.list_files(now - s.history, now):
@@ -84,7 +103,7 @@ def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Rep
             fld = radar.read_field(http.get_bytes(f.href))
             if fld.time != f.time:
                 rep.notes.append(f"radar {f.name}: file time {iso(fld.time)} differs from name")
-            store.put(radar_key(fld.time), to_png(radar.resample(fld, s.grid, cache)), "image/png", PNG_CACHE)
+            store.put(radar_key(fld.time), to_png(render_radar(fld, s, cache)), "image/png", PNG_CACHE)
             rep.radar_new += 1
         except Exception as exc:  # one broken file must not stop the run
             rep.radar_errors += 1
@@ -174,7 +193,11 @@ def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: R
         fld = inca.read_field(conn.get(name))
     if fld.run != run:
         rep.notes.append(f"nowcast {name}: file time {iso(fld.run)} differs from name")
-    res = inca.Resampler(fld, s.grid, cache)
+    if s.smooth:
+        smp = sampler(inca.geometry(fld), s.grid)
+        step = lambda i: smp.sample(fld.rate[i].astype(np.float64))  # noqa: E731
+    else:
+        step = inca.Resampler(fld, s.grid, cache).step
     start = radar_latest(store) or now
     existing = store.keys(f"nowcast/{stamp(fld.run)}/")
     for i, t in enumerate(fld.times):
@@ -183,7 +206,7 @@ def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: R
         key = nowcast_key(fld.run, t)
         if key in existing:
             continue
-        store.put(key, to_png(res.step(i)), "image/png", PNG_CACHE)
+        store.put(key, to_png(step(i)), "image/png", PNG_CACHE)
         rep.nowcast_new += 1
     rep.nowcast_run = fld.run
     return fld.run
@@ -246,6 +269,8 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
         "size": [s.grid.width, s.grid.height],
         "legend": legend(),
         "unit": "mm/h",
+        "smooth": s.smooth,
+        "smooth_note": "Ränder geglättet – sieht feiner aus, ist nicht genauer als die 1-km-Daten" if s.smooth else None,
         "radar": {"latest": iso(max(radar_times)) if radar_times else None, "interval_min": 5,
                   "note": "Momentane Regenrate aus dem Radar-Komposit (PRECIP)"},
         "nowcast": nowcast,

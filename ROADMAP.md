@@ -45,7 +45,7 @@ Umsetzung im Repo meteocam, erst nach «entwickle».
 
 ## Darstellung – Wünsche von Chris (01.12.2026)
 
-- [ ] D1. **Vergleich «roh» gegen «geglättet»**: Radar (1 km) und Modell je einmal ohne und einmal mit Glättung rendern, Beispielbilder derselben Zeit nebeneinander (Zoom Schweiz und Zoom Region, z. B. Alpnach). Chris entscheidet danach. Wichtig: Glättung sieht feiner aus, ist aber **nicht genauer** – falls gewählt, in der Legende transparent machen. Umsetzung erst nach «entwickle».
+- [x] D1. (09.12.2026: Chris hat geglättet gewählt → IB-139 in meteocam, `pipeline/regenradar/smooth.py`) **Vergleich «roh» gegen «geglättet»**: Radar (1 km) und Modell je einmal ohne und einmal mit Glättung rendern, Beispielbilder derselben Zeit nebeneinander (Zoom Schweiz und Zoom Region, z. B. Alpnach). Chris entscheidet danach. Wichtig: Glättung sieht feiner aus, ist aber **nicht genauer** – falls gewählt, in der Legende transparent machen. Umsetzung erst nach «entwickle».
 
 ## Phase 2 – Ideen (noch nicht freigegeben)
 
