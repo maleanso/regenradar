@@ -103,3 +103,35 @@ Radar und INCA werden nicht mehr als 1-km-Pixel gezeichnet: das Feld wird leicht
 **Sieht feiner aus, ist nicht genauer** – `index.json` meldet `smooth` und `smooth_note`.
 Ohne Glättung (`Settings.smooth = False`) gilt der alte Weg (nächste Zelle, 720-m-Pixel).
 Kosten: PNG ca. 2,5× grösser (rund 60 kB statt 20 kB pro Bild), Lauf mit 107 Bildern ca. 70 s.
+
+## Profil (Punkt-Wetter, meteocam IB-149)
+
+`regenradar profile --r2` läuft im Workflow `pipeline` als eigener Schritt nach dem Regen (Fehler stoppen den Regen nicht).
+Ist die aktuelle Stunde schon da, endet er nach ca. 1 s; sonst ca. 1 min (6 × ≈ 103 MB Teil-Download, Daten siehe `docs/daten.md`).
+
+```
+profile/index.json                     Übersicht (max-age 30 s)
+profile/20261210T0900Z/<ty>_<tx>.bin   Kachel für 09 UTC, ty = Zeile ab Süden, tx = Spalte ab Westen
+```
+
+- Gitter: Breite ab 45,75° in 0,01°, Länge ab 5,75° in 0,0125° (≈ 1,1 × 0,95 km), nächste ICON-Zelle (max. 1,5 km)
+- Kachel 0,25° × 0,25° = 25 × 20 Punkte, 9 × 20 Kacheln, je ca. 180 kB, zusammen ca. 31 MB pro Stunde; die letzten 2 Stunden bleiben
+- Höhen: 0 … 16'000 ft ü. M. in 500-ft-Schritten (33 Stufen), linear aus den Modellschichten; unter dem Modellboden = fehlt
+- Kachel = int16 little-endian: zuerst Profil `[Grösse][Höhe][Zeile][Spalte]`, dann Boden `[Grösse][Zeile][Spalte]`; Wert / `scale` = Einheit
+- Profil: `t`, `td` (°C), `u`, `v` (m/s), `clc` (%)
+- Boden: `t2m`, `td2m`, `u10m`, `v10m`, `gust`, `ceiling` (ft ü. M., fehlt = keine), `vis` (m), `clct`, `clcl`, `clcm`, `clch` (%),
+  `hzerocl`, `snowlmt` (ft ü. M.), `precip` (mm/h, letzte Stunde), `hsurf` (Modellboden, ft ü. M.)
+
+`profile/index.json` (gekürzt):
+
+```json
+{
+  "version": 1, "run": "2026-12-10T06:00:00Z", "valid": "2026-12-10T09:00:00Z", "horizon_h": 3,
+  "url": "20261210T0900Z/", "missing": -32768,
+  "grid": {"south": 45.75, "west": 5.75, "dlat": 0.01, "dlon": 0.0125, "tile_deg": 0.25,
+           "tile_rows": 25, "tile_cols": 20, "tiles_y": 9, "tiles_x": 20},
+  "heights_ft": [0, 500, "…", 16000],
+  "profile": [{"name": "t", "scale": 10, "unit": "°C"}, "…"],
+  "surface": [{"name": "t2m", "scale": 10, "unit": "°C"}, "…"]
+}
+```

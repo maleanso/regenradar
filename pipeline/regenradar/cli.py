@@ -1,5 +1,6 @@
 """Command line: `regenradar run --out ./out` (local) or `regenradar run --r2` (Cloudflare R2);
-`regenradar inca-check` tests the INCA SFTP access without writing anything."""
+`regenradar inca-check` tests the INCA SFTP access without writing anything;
+`regenradar profile --r2` writes the hourly ICON height profile tiles (meteocam IB-149)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import inca
+from . import inca, profile
 from .pipeline import Settings, iso, run_once
 from .store import LocalStore, R2Store
 
@@ -25,10 +26,25 @@ def main(argv: list[str] | None = None) -> int:
                    help="cache for grid indexes and ICON constants")
     r.add_argument("--no-model", action="store_true", help="no ICON frames")
     r.add_argument("--no-nowcast", action="store_true", help="no INCA frames (also off without INCA_SSH_KEY)")
+    pr = sub.add_parser("profile", help="ICON-CH1 height profile tiles for the current hour (skips if present)")
+    ptarget = pr.add_mutually_exclusive_group(required=True)
+    ptarget.add_argument("--out", type=Path, help="local output directory")
+    ptarget.add_argument("--r2", action="store_true", help="write to Cloudflare R2 (env R2_*)")
+    pr.add_argument("--cache", type=Path, default=Path(os.environ.get("REGENRADAR_CACHE", Path.home() / ".cache" / "regenradar")))
+    pr.add_argument("--force", action="store_true", help="rebuild even if the hour exists")
     sub.add_parser("inca-check", help="connect to the INCA SFTP server, check host key, read the newest RP file")
     args = p.parse_args(argv)
     if args.cmd == "inca-check":
         return inca_check()
+    if args.cmd == "profile":
+        t0 = time.time()
+        rep = profile.run_profile(LocalStore(args.out) if args.out else R2Store(), args.cache, force=args.force)
+        if rep.skipped:
+            print(f"profile {iso(rep.valid)}: {rep.skipped}")
+        else:
+            print(f"profile {iso(rep.valid)} from run {iso(rep.run)}: {rep.tiles} tiles, deleted {rep.deleted}, "
+                  f"{time.time() - t0:.1f} s")
+        return 0
 
     store = LocalStore(args.out) if args.out else R2Store()
     t0 = time.time()
