@@ -149,3 +149,49 @@ Zugang bestellt (Ticket INC000002382281), Abruf über GitHub Actions, Schlüssel
 | Werte | in Schritten von 0,12 mm/h, im Beispiel keine Fehlwerte |
 
 Folgen für die Pipeline: Umprojektion von EPSG:21781 (nicht 2056), Zeilen spiegeln, Gebiet grösser als Radar (Ränder ggf. ausserhalb des Kartenausschnitts).
+
+## Punkt-Wetter: Höhenprofil aus ICON-CH1 (geprüft 10.12.2026, meteocam IB-149)
+
+Dateien: Lauf 10.12.2026 06 UTC, Kontrolllauf, Schritt +2 h; dazu `vertical_constants_icon-ch1-eps.grib2` (172 MB).
+
+### Höhenschichten (HHL)
+
+| Punkt | Befund |
+|---|---|
+| Datei | `vertical_constants_icon-ch1-eps.grib2` (Collection-Asset), 81 Messages `h` (`generalVertical` 1 … 81), je 1'147'980 Punkte |
+| Bedeutung | Höhe der **Schichtgrenzen** (Halbflächen) in m ü. M.; Grenze 1 = 22'000 m (oben), Grenze 81 = Modellboden = `h` (HSURF) der horizontalen Konstanten |
+| Hauptflächen | 80 Schichten (`generalVerticalLayer` 1 … 80); Höhe der Schicht k = Mittel der Grenzen k und k+1 |
+| Bodennahe Dicke | unterste Schicht ca. 20 m, Schicht 62 ca. 100 m, Schicht 44 ca. 165 m |
+| Bis FL150 (≈ 4'570 m ISA) | Grenze 37 liegt überall ≥ 4'943 m → **Schichten 36 … 80 (45 Stück)** decken Boden bis über FL160 ab, auch über den Alpen (Grenze 36 max. 6'359 m) |
+| Modellboden | geglättet: Jungfraujoch-Zelle 3'260 m (real 3'571 m), Alpnach 446 m, Kloten 423 m |
+
+### Mehrschicht-Dateien (T, QV, P, U, V, CLC)
+
+| Punkt | Befund |
+|---|---|
+| Aufbau | **80 Messages pro Datei**, Reihenfolge Schicht 1 (oben) … 80 (Boden), `grid_simple` 16 Bit |
+| Grösse | jede Message gleich lang (T: 2'296'159 B), Datei 183,7 MB |
+| Teil-Download | `rgw.cscs.ch` beantwortet **HTTP Range** (206) → nur Schichten 36 … 80 laden = ab Byte 35 × Messagelänge, **≈ 103 MB statt 184 MB** pro Grösse |
+| Einheiten | T K, QV kg/kg, P Pa, U/V m/s, CLC % (laut `params_icon-ch1-eps.csv`) |
+| Taupunkt | gibt es nur am Boden (`TD_2M`) → in der Höhe aus QV und P berechnen (Dampfdruck e = q·p / (0,622 + 0,378·q), Magnus über Wasser) |
+| Plausibilität | Alpnach 08 UTC: Boden 4,0 °C, Inversion 7,3 °C auf 2'360 ft, 0,5 °C auf 5'500 ft, −12,6 °C auf 13'000 ft |
+
+### Einzelwerte (Boden, ein Feld pro Datei, ca. 2,2 MB)
+
+| Grösse | Einheit / Befund |
+|---|---|
+| `CEILING` | m **ü. M.** (Zelle im Nebel = Bodenhöhe, Jungfraujoch 3'270 m); **≈ 20'900 m = keine Wolkenuntergrenze** |
+| `VIS` | m, 0 … ca. 80'000 |
+| `HZEROCL` | m ü. M., Bitmap: **fehlt**, wo es am Boden schon unter 0 °C ist (7 %) |
+| `SNOWLMT` | m ü. M., Bitmap (13 % fehlen), eccodes kennt den Namen nicht (`unknown`) |
+| `CLCT`, `CLCL`, `CLCM`, `CLCH` | %, gesamt / tief (Boden – 800 hPa) / mittel (800 – 400 hPa) / hoch (400 – 0 hPa) |
+| `T_2M`, `TD_2M` | K |
+| `U_10M`, `V_10M` | m/s; `VMAX_10M` = Böe, Maximum der letzten Stunde |
+| `TOT_PREC` | kumuliert seit Laufbeginn → Stundenwert = Differenz zweier Schritte (siehe oben) |
+| `HBAS_SC`, `HTOP_SC` | nur seichte Konvektion, im Test leer → **nicht verwendet**; Wolkenobergrenze aus dem CLC-Profil |
+| QNH | bewusst **nicht** übernommen (Entscheid Chris: nur verifizierte QNH aus METAR) |
+
+**Folge für die Pipeline:** Stündlich den neuesten Lauf nehmen, der die laufende Stunde schon anbietet (Laufzeit «Modell 06Z»),
+Mehrschicht-Grössen per Range nur ab Schicht 36 laden (6 × ≈ 103 MB), sofort auf die Zellen der Schweiz kürzen,
+pro Gitterpunkt linear auf feste Höhen (alle 500 ft von 0 bis 16'000 ft ü. M.) interpolieren und als kleine Kacheln ablegen.
+Format siehe `docs/architektur.md` («Profil»).
