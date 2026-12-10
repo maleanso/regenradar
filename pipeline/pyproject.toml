@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "regenradar"
-version = "0.3.0"
+version = "0.4.0"
 description = "Precipitation layer (radar + INCA nowcast + ICON-CH1) from MeteoSwiss open data as Web Mercator PNG frames"
 requires-python = ">=3.11"
 dependencies = [

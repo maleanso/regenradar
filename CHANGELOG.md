@@ -5,6 +5,8 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
 ### Added
 - Punkt-Wetter für meteocam (IB-149): `regenradar profile` lädt stündlich ICON-CH1 (T, QV, P, U, V, CLC ab Schicht 36 per Range,
   dazu Bodenwerte) und legt Höhenprofile 0 … 16'000 ft als Kacheln `profile/<zeit>/<ty>_<tx>.bin` mit `profile/index.json` ab
