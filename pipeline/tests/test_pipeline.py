@@ -68,3 +68,36 @@ def test_model_failure_keeps_stored_run(tmp_path, monkeypatch):
     assert any("STAC down" in n for n in rep.notes)
     idx = json.loads((tmp_path / "index.json").read_text())
     assert idx["model"]["run"] == "2026-11-27T06:00:00Z"
+
+
+class _Resp:
+    def __init__(self, status):
+        self.status_code = status
+
+
+class _HTTPErr(Exception):
+    def __init__(self, status):
+        super().__init__(f"{status} Client Error")
+        self.response = _Resp(status)
+
+
+def test_newest_radar_file_not_yet_published_is_pending_not_error(tmp_path, monkeypatch):
+    t = NOW - timedelta(minutes=5)
+    files = [radar.RadarFile(t, "rzc_new.h5", "https://example/new.h5")]
+    monkeypatch.setattr(radar, "list_files", lambda start, end: files)
+
+    def boom(url):
+        raise _HTTPErr(403)
+
+    monkeypatch.setattr(http, "get_bytes", boom)
+    rep = run_once(LocalStore(tmp_path / "out"), tmp_path / "cache", now=NOW, with_model=False)
+    assert rep.radar_errors == 0 and rep.radar_pending == 1
+
+
+def test_old_radar_file_403_stays_an_error(tmp_path, monkeypatch):
+    t = NOW - timedelta(hours=1)
+    files = [radar.RadarFile(t, "rzc_old.h5", "https://example/old.h5")]
+    monkeypatch.setattr(radar, "list_files", lambda start, end: files)
+    monkeypatch.setattr(http, "get_bytes", lambda url: (_ for _ in ()).throw(_HTTPErr(403)))
+    rep = run_once(LocalStore(tmp_path / "out"), tmp_path / "cache", now=NOW, with_model=False)
+    assert rep.radar_errors == 1 and rep.radar_pending == 0

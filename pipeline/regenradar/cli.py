@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.time()
     rep = run_once(store, args.cache, s=Settings(), with_model=not args.no_model,
                    with_nowcast=False if args.no_nowcast else None)
-    print(f"radar new {rep.radar_new} (errors {rep.radar_errors}), "
+    print(f"radar new {rep.radar_new} (errors {rep.radar_errors}, pending {rep.radar_pending}), "
           f"nowcast new {rep.nowcast_new} (run {iso(rep.nowcast_run) if rep.nowcast_run else '-'}), "
           f"model new {rep.model_new} (run {iso(rep.model_run) if rep.model_run else '-'}), "
           f"deleted {rep.deleted}, {time.time() - t0:.1f} s")

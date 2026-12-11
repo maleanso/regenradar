@@ -68,6 +68,7 @@ class Settings:
 class Report:
     radar_new: int = 0
     radar_errors: int = 0
+    radar_pending: int = 0  # newest files listed but not downloadable yet (403/404) – fetched next run
     model_new: int = 0
     model_run: datetime | None = None
     nowcast_new: int = 0
@@ -93,6 +94,16 @@ def render_radar(fld: radar.RadarField, s: Settings, cache: Path) -> np.ndarray:
     return radar.resample(fld, s.grid, cache)
 
 
+PENDING_WINDOW = timedelta(minutes=20)
+
+
+def not_published_yet(exc: Exception, file_time: datetime, now: datetime) -> bool:
+    """STAC sometimes lists the newest radar file a moment before the file itself can be fetched (HTTP 403/404).
+    Such a file is simply picked up by the next run, so it is not an error."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return status in (403, 404) and now - file_time <= PENDING_WINDOW
+
+
 def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Report) -> None:
     existing = store.keys("radar/")
     for f in radar.list_files(now - s.history, now):
@@ -106,6 +117,10 @@ def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Rep
             store.put(radar_key(fld.time), to_png(render_radar(fld, s, cache)), "image/png", PNG_CACHE)
             rep.radar_new += 1
         except Exception as exc:  # one broken file must not stop the run
+            if not_published_yet(exc, f.time, now):
+                rep.radar_pending += 1
+                rep.notes.append(f"radar {f.name}: not published yet, next run")
+                continue
             rep.radar_errors += 1
             rep.notes.append(f"radar {f.name}: {exc}")
 
