@@ -5,6 +5,8 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Fixed
 - Lauf schlägt nicht mehr fehl, wenn die neueste Radardatei schon in der Liste steht, aber noch nicht abrufbar ist (HTTP 403/404, jünger als 20 min): gilt als «pending» und kommt im nächsten Lauf (meteocam IB-211; 3 von ~300 Läufen am 10./11.12.)
 
