@@ -17,7 +17,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,4 +29,11 @@ jobs:
       - name: Check
         env:
           INCA_SSH_KEY: ${{ secrets.INCA_SSH_KEY }}
-        run: regenradar inca-check
+        run: regenradar inca-check --preview preview
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inca-preview
+          path: preview
+          retention-days: 3
+          if-no-files-found: ignore

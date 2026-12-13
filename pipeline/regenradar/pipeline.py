@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, http, icon, inca, radar, smooth
+from . import __version__, http, icon, inca, ptype, radar, smooth
 from .colors import legend
 from .grid import TargetGrid
 from .render import to_png
@@ -22,6 +22,9 @@ _STAMP = "%Y%m%dT%H%MZ"
 _RADAR_KEY = re.compile(r"^radar/(\d{8}T\d{4}Z)\.png$")
 _MODEL_KEY = re.compile(r"^model/(\d{8}T\d{4}Z)/(\d{8}T\d{4}Z)\.png$")
 _NOWCAST_KEY = re.compile(r"^nowcast/(\d{8}T\d{4}Z)/(\d{8}T\d{4}Z)\.png$")
+TYPE_PARTS = ("type", "flake", "hail")  # IB-257, see ptype.py
+_TYPE_RADAR_KEY = re.compile(r"^(type|flake|hail)/radar/(\d{8}T\d{4}Z)\.png$")
+_TYPE_NOWCAST_KEY = re.compile(r"^(type|flake|hail)/nowcast/(\d{8}T\d{4}Z)/(\d{8}T\d{4}Z)\.png$")
 
 
 def iso(t: datetime) -> str:
@@ -46,6 +49,23 @@ def model_key(run: datetime, end: datetime) -> str:
 
 def nowcast_key(run: datetime, t: datetime) -> str:
     return f"nowcast/{stamp(run)}/{stamp(t)}.png"
+
+
+def type_key(part: str, t: datetime, run: datetime | None = None) -> str:
+    """`type/radar/<t>.png` or `type/nowcast/<run>/<t>.png` (part = type | flake | hail)."""
+    if run is None:
+        return f"{part}/radar/{stamp(t)}.png"
+    return f"{part}/nowcast/{stamp(run)}/{stamp(t)}.png"
+
+
+def put_type(store: Store, r: ptype.Rendered, t: datetime, run: datetime | None = None) -> int:
+    n = 0
+    for part in TYPE_PARTS:
+        data = getattr(r, part)
+        if data is not None:
+            store.put(type_key(part, t, run), data, "image/png", PNG_CACHE)
+            n += 1
+    return n
 
 
 @dataclass
@@ -73,6 +93,7 @@ class Report:
     model_run: datetime | None = None
     nowcast_new: int = 0
     nowcast_run: datetime | None = None
+    type_new: int = 0  # IB-257 precipitation type images written
     deleted: int = 0
     notes: list[str] = field(default_factory=list)
 
@@ -104,18 +125,33 @@ def not_published_yet(exc: Exception, file_time: datetime, now: datetime) -> boo
     return status in (403, 404) and now - file_time <= PENDING_WINDOW
 
 
-def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Report) -> None:
+def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Report,
+                 src: ptype.Source | None = None) -> None:
     existing = store.keys("radar/")
-    for f in radar.list_files(now - s.history, now):
+    files = radar.list_files(now - s.history, now)
+    nt_runs: dict[datetime, str] = {}
+    if src is not None:
+        done = store.keys("type/radar/")
+        if any(type_key("type", f.time) not in done for f in files):
+            try:
+                nt_runs = src.runs()
+            except Exception as exc:  # SFTP down: radar frames without type
+                rep.notes.append(f"type: {exc}")
+        need_type = {f.time for f in files if f.time in nt_runs and type_key("type", f.time) not in done}
+    else:
+        need_type = set()
+    for f in files:
         key = radar_key(f.time)
-        if key in existing:
+        if key in existing and f.time not in need_type:
             continue
         try:
             fld = radar.read_field(http.get_bytes(f.href))
             if fld.time != f.time:
                 rep.notes.append(f"radar {f.name}: file time {iso(fld.time)} differs from name")
-            store.put(radar_key(fld.time), to_png(render_radar(fld, s, cache)), "image/png", PNG_CACHE)
-            rep.radar_new += 1
+            rate = render_radar(fld, s, cache)
+            if key not in existing:
+                store.put(radar_key(fld.time), to_png(rate), "image/png", PNG_CACHE)
+                rep.radar_new += 1
         except Exception as exc:  # one broken file must not stop the run
             if not_published_yet(exc, f.time, now):
                 rep.radar_pending += 1
@@ -123,6 +159,14 @@ def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Rep
                 continue
             rep.radar_errors += 1
             rep.notes.append(f"radar {f.name}: {exc}")
+            continue
+        if f.time in need_type:
+            try:
+                tf = src.field(f.time, first_only=True)
+                t = ptype.classify(rate, src.index(tf, s.grid, cache).sample(tf.cls[0]))
+                rep.type_new += put_type(store, ptype.render(t, always_type=True), f.time)
+            except Exception as exc:
+                rep.notes.append(f"type {iso(f.time)}: {exc}")
 
 
 def _needed_horizons(frames: list[icon.ModelFrame]) -> set[int]:
@@ -191,21 +235,33 @@ def radar_latest(store: Store) -> datetime | None:
     return max(times) if times else None
 
 
-def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: Report) -> datetime | None:
+def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: Report,
+                   src: ptype.Source | None = None, with_type: bool = True) -> datetime | None:
     """Render the newest INCA run when it is at least `nowcast_every` newer than the stored one."""
     stored = stored_nowcast_runs(store)
     last = stored[-1] if stored else None
     if last is not None and now - last < s.nowcast_every:
         return last  # a run that is new enough cannot exist yet: skip the SFTP login
-    with inca.Sftp() as conn:
-        found = inca.newest(conn.names())
-        if found is None:
-            rep.notes.append("nowcast: no RP_INCA file on the server")
-            return last
-        run, name = found
-        if last is not None and run - last < s.nowcast_every:
-            return last
-        fld = inca.read_field(conn.get(name))
+    src = src or ptype.Source()
+    found = inca.newest(src.names())
+    if found is None:
+        rep.notes.append("nowcast: no RP_INCA file on the server")
+        return last
+    run, name = found
+    if last is not None and run - last < s.nowcast_every:
+        return last
+    fld = inca.read_field(src.conn().get(name))
+    tf = idx = None
+    if with_type:
+        try:
+            tf = src.field(run)
+            if tf is None:
+                rep.notes.append(f"type: no NT file for run {iso(run)}")
+            else:
+                idx = src.index(tf, s.grid, cache)
+        except Exception as exc:
+            rep.notes.append(f"type: {exc}")
+            tf = None
     if fld.run != run:
         rep.notes.append(f"nowcast {name}: file time {iso(fld.run)} differs from name")
     if s.smooth:
@@ -221,8 +277,11 @@ def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: R
         key = nowcast_key(fld.run, t)
         if key in existing:
             continue
-        store.put(key, to_png(step(i)), "image/png", PNG_CACHE)
+        rate = step(i)
+        store.put(key, to_png(rate), "image/png", PNG_CACHE)
         rep.nowcast_new += 1
+        if tf is not None and i < len(tf.times) and tf.times[i] == t:
+            rep.type_new += put_type(store, ptype.render(ptype.classify(rate, idx.sample(tf.cls[i]))), t, fld.run)
     rep.nowcast_run = fld.run
     return fld.run
 
@@ -237,8 +296,18 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
             t = unstamp(m.group(1))
             if now - s.history <= t <= now:
                 radar_times.append(t)
+    tkeys = set().union(*(store.keys(f"{p}/") for p in TYPE_PARTS))
+
+    def with_type(fr: dict, t: datetime, run: datetime | None = None) -> dict:
+        for part in TYPE_PARTS:
+            k = type_key(part, t, run)
+            if k in tkeys:
+                fr[part] = k
+        return fr
+
     for t in sorted(radar_times):
-        frames.append({"time": iso(t), "from": iso(t - timedelta(minutes=5)), "kind": "radar", "url": radar_key(t)})
+        frames.append(with_type({"time": iso(t), "from": iso(t - timedelta(minutes=5)), "kind": "radar",
+                                 "url": radar_key(t)}, t))
     last_radar = max(radar_times) if radar_times else now
 
     nowcast = None
@@ -252,8 +321,8 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
                 if last_radar < t <= now + s.ahead:
                     times.append(t)
         for t in sorted(times):
-            frames.append({"time": iso(t), "from": iso(t - timedelta(minutes=5)), "kind": "nowcast",
-                           "url": nowcast_key(nowcast_run, t)})
+            frames.append(with_type({"time": iso(t), "from": iso(t - timedelta(minutes=5)), "kind": "nowcast",
+                                     "url": nowcast_key(nowcast_run, t)}, t, nowcast_run))
         if times:
             model_after = max(model_after, max(times))
             nowcast = {"name": "INCA (MeteoSchweiz)", "run": iso(nowcast_run), "interval_min": 5,
@@ -290,6 +359,9 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
                   "note": "Momentane Regenrate aus dem Radar-Komposit (PRECIP)"},
         "nowcast": nowcast,
         "model": model,
+        "ptype": {"name": "INCA NT (MeteoSchweiz)", "legend": ptype.LEGEND,
+                  "note": "Niederschlagstyp aus dem INCA-Nowcasting; Hagel nur Analyse und erste 30 min"}
+        if any(("type" in f) or ("flake" in f) or ("hail" in f) for f in frames) else None,
         "frames": frames,
     }
 
@@ -313,23 +385,46 @@ def prune(store: Store, now: datetime, s: Settings, run: datetime | None,
             m = _NOWCAST_KEY.match(key)
             if m and (unstamp(m.group(1)) not in keep_runs or unstamp(m.group(2)) < limit):
                 old.append(key)
+    for key in set().union(*(store.keys(f"{p}/radar/") for p in TYPE_PARTS)):
+        m = _TYPE_RADAR_KEY.match(key)
+        if m and unstamp(m.group(2)) < limit:
+            old.append(key)
+    if nowcast_run is not None:
+        for key in set().union(*(store.keys(f"{p}/nowcast/") for p in TYPE_PARTS)):
+            m = _TYPE_NOWCAST_KEY.match(key)
+            if m and (unstamp(m.group(2)) not in keep_runs or unstamp(m.group(3)) < limit):
+                old.append(key)
     if old:
         store.delete(sorted(old))
     return len(old)
 
 
 def run_once(store: Store, cache: Path, now: datetime | None = None, s: Settings | None = None,
-             with_model: bool = True, with_nowcast: bool | None = None) -> Report:
+             with_model: bool = True, with_nowcast: bool | None = None, with_type: bool | None = None,
+             src: ptype.Source | None = None) -> Report:
     now = now or datetime.now(timezone.utc)
     s = s or Settings()
     rep = Report()
-    update_radar(store, now, s, cache, rep)
     if with_nowcast is None:
         with_nowcast = inca.configured()
+    if with_type is None:
+        with_type = with_nowcast
+    if (with_nowcast or with_type) and src is None:
+        src = ptype.Source()
+    try:
+        return _run(store, cache, now, s, rep, with_model, with_nowcast, with_type, src)
+    finally:
+        if src is not None:
+            src.close()
+
+
+def _run(store: Store, cache: Path, now: datetime, s: Settings, rep: Report, with_model: bool,
+         with_nowcast: bool, with_type: bool, src: ptype.Source | None) -> Report:
+    update_radar(store, now, s, cache, rep, src if with_type else None)
     nc_run = None
     if with_nowcast:
         try:
-            nc_run = update_nowcast(store, now, s, cache, rep)
+            nc_run = update_nowcast(store, now, s, cache, rep, src, with_type)
         except Exception as exc:  # SFTP down must not stop radar and model
             rep.notes.append(f"nowcast: {exc}")
             runs = stored_nowcast_runs(store)

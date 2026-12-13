@@ -188,8 +188,9 @@ class TypeField:
     long_name: str
 
 
-def read_type(data: bytes) -> TypeField:
-    """Read an NT_INCA file (precipitation type for RP, same grid and time axis as RP)."""
+def read_type(data: bytes, first_only: bool = False) -> TypeField:
+    """Read an NT_INCA file (precipitation type for RP, same grid and time axis as RP).
+    `first_only` reads only step 0 (analysis) – enough for radar frames."""
     with h5py.File(io.BytesIO(data), "r") as f:
         x = f["chx"][()].astype(np.float64)
         y = f["chy"][()].astype(np.float64)
@@ -200,12 +201,14 @@ def read_type(data: bytes) -> TypeField:
         base = datetime.fromisoformat(m.group(1).replace("T", " ")).replace(tzinfo=timezone.utc)
         nt = f["NT"]
         long_name = _attr(nt.attrs.get("long_name", ""))
-        raw = nt[()].astype(np.float32)
+        raw = (nt[0:1] if first_only else nt[()]).astype(np.float32)
         fill = nt.attrs.get("_FillValue")
     bad = ~np.isfinite(raw) | (raw < 0) | (raw > NT_HAIL)
     if fill is not None:
         bad |= raw == np.float32(np.asarray(fill).ravel()[0])
     cls = np.where(bad, 255, np.rint(np.nan_to_num(raw))).astype(np.uint8)
+    if first_only:
+        secs = secs[:1]
     if cls.shape != (len(secs), len(y), len(x)):
         raise ValueError(f"unexpected NT shape {cls.shape}")
     dx, dy = float(x[1] - x[0]), float(y[1] - y[0])
