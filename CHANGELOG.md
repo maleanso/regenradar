@@ -5,6 +5,17 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+### Added
+- Niederschlagstyp für meteocam (IB-257) aus INCA `NT` (SFTP): pro Frame `type/…` (Füllfarben Schnee in 3 Stufen, Schneeregen,
+  gefrierender Regen), `flake/…` und `hail/…` (Masken für Schneeflocken und Hagelkörner), für Messung (NT-Analyse je Radarzeit)
+  und Prognose; `index.json` mit `type`/`flake`/`hail` pro Frame und `ptype` (Legende)
+- `regenradar run --no-type`; `inca-check` liest zusätzlich die neueste `NT`-Datei (`--preview` rendert Beispielbilder)
+
+### Changed
+- Eine gemeinsame SFTP-Sitzung pro Lauf für Nowcast und Niederschlagstyp
+
 ## [0.4.1] - 2026-12-11
 
 ### Fixed
