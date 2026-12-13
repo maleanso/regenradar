@@ -195,3 +195,37 @@ Dateien: Lauf 10.12.2026 06 UTC, Kontrolllauf, Schritt +2 h; dazu `vertical_cons
 Mehrschicht-Grössen per Range nur ab Schicht 36 laden (6 × ≈ 103 MB), sofort auf die Zellen der Schweiz kürzen,
 pro Gitterpunkt linear auf feste Höhen (alle 500 ft von 0 bis 16'000 ft ü. M.) interpolieren und als kleine Kacheln ablegen.
 Format siehe `docs/architektur.md` («Profil»).
+
+## Niederschlagstyp INCA `NT` (geprüft 13.12.2026, meteocam IB-257)
+
+Gleicher SFTP-Zugang wie `RP` (Verzeichnis `/sftp/ogd/`), Dateien `NT_INCA_YYYYMMDDHHMM.nc`, alle 5 min, am 13.12. lagen 2'227 Dateien (05.12. … 13.12.) bereit.
+Geprüft über `regenradar inca-check` auf GitHub Actions an `NT_INCA_202612131035.nc` (Winterlage mit Schnee) und an der Beispieldatei von MeteoSchweiz (`MeteoSwiss/publication-opendata-inca-data-nowcasting`, Juni 2021).
+
+| Eigenschaft | Wert |
+|---|---|
+| Format | NetCDF4 / CF-1.6, ca. 1–2 MB, Lesen mit h5py wie `RP` |
+| Variable | `NT` float32, Einheit `#`, `_FillValue` −999, `short_name` `PREC_TYPE` |
+| Klassen (`long_name`) | 0 kein Niederschlag, 1 Regen, 2 Schneeregen («snow and rain»), 3 Schnee, 4 gefrierender Regen, 5 Regen mit Hagel |
+| Gitter, Zeit | **identisch mit `RP`** derselben Laufzeit: LV03, 1 km, 640 × 710, Zeile 0 = Süden, 73 × 5 min (0 … +6 h) |
+| Deckung | `NT ≥ 1` überall, wo `RP ≥ 0,2 mm/h` (Anzeigeschwelle); `NT` ist auch bei kleineren Raten gesetzt |
+| Beispiel 13.12. 10:35 UTC, Schritt 0 | 0: 418'517 · 1: 22'845 · 2: 6'772 · 3: 6'252 · 4: 14 Zellen |
+| Hagel | Klasse 5 laut Zenodo-Beschreibung nur in Analyse und ersten 30 min |
+| Lizenz | Open Data MeteoSchweiz, CC BY 4.0 – «Source: MeteoSwiss» |
+
+**Folge für die Pipeline:** Messung = `NT` Schritt 0 der Datei mit derselben Zeit wie das Radarbild (`first_only`); Prognose = Schritte der `NT`-Datei
+desselben Laufs wie `RP`. Typ pro Zielpixel = nächste INCA-Zelle (kategorisch, ohne Interpolation); Zellen ohne Typ am Rand der geglätteten Regenfläche
+bekommen den Typ der nächsten typisierten Zelle. Nur Pixel mit Regenrate ≥ 0,2 mm/h (gleiches geglättetes Feld wie das Regenbild) bekommen einen Typ.
+
+### Farben Niederschlagstyp
+
+Quelle: Legende «Niederschlagstyp» der MeteoSwiss-App, Screenshot von Chris am 13.12.2026, per Pixel gemessen (einheitliche Flächen).
+
+| Typ | MeteoSchweiz | regenradar | Bemerkung |
+|---|---|---|---|
+| Schneeregen | `#ADE7FC` | `#ADE7FC` | weisse Flocken (Maske `flake`) |
+| Schnee leicht (< 1 mm/h) | – | `#E2ECEB` | abgeleitet, weisse Flocken |
+| Schnee mittel (1 … < 4 mm/h) | `#CBDBDA` | `#CBDBDA` | weisse Flocken |
+| Schnee stark (≥ 4 mm/h) | – | `#A7BDBC` | abgeleitet, weisse Flocken |
+| Gefrierender Regen | `#A4C5FA` | **`#FF2E9A`** | bewusst Warnfarbe (Entscheid Chris 13.12.2026) |
+| Hagel | keine Typ-Farbe | transparent | Regenfarbe bleibt sichtbar, Hagelkörner (Maske `hail`) |
+| Regen | – | transparent | Regenebene mit Intensitätsfarben darunter |

@@ -38,7 +38,14 @@ index.json                                  Übersicht (max-age 30 s)
 radar/20261127T0955Z.png                    Radar, Zeit = Ende des 5-min-Intervalls (UTC)
 nowcast/20261209T1625Z/20261209T1700Z.png   INCA-Lauf 16:25 UTC, Prognose für 17:00 UTC (5-min-Schritt)
 model/20261127T0600Z/20261127T1200Z.png     ICON-Lauf 06 UTC, Stunde 11–12 UTC (Zeit = Ende)
+type/radar/20261127T0955Z.png               Niederschlagstyp zur Messung (Füllfarben, immer geschrieben)
+flake/radar/20261127T0955Z.png              Maske Schneeflocken (nur wenn Schnee/Schneeregen)
+hail/radar/20261127T0955Z.png               Maske Hagel (nur wenn Hagel)
+type|flake|hail/nowcast/<lauf>/<zeit>.png   dasselbe zur Prognose (nur wenn Inhalt)
 ```
+
+Niederschlagstyp (meteocam IB-257, `ptype.py`): Füllbild = Palettenbild, Index 0 transparent, Schnee 3 Stufen, Schneeregen,
+gefrierender Regen (Regen und Hagel transparent). Masken = Palettenbild mit 0 transparent, 1 weiss deckend (für CSS `mask-image`).
 
 PNG: Palettenbild 2970 × 2519 px, Web Mercator, Pixel 360 m (≈ 250 m am Boden; geglättet, siehe unten), Index 0 transparent,
 1–9 = Farbstufen MeteoSchweiz. Dateinamen enthalten die Zeit → `immutable`, werden nie überschrieben.
@@ -69,6 +76,7 @@ PNG: Palettenbild 2970 × 2519 px, Web Mercator, Pixel 360 m (≈ 250 m am Boden
 
 - `bounds` = Leaflet-Grenzen `[[Süd, West], [Nord, Ost]]` für `L.imageOverlay` (Bild ist bereits Web Mercator).
 - `url` ist relativ zu `index.json`.
+- Frames mit Niederschlagstyp haben zusätzlich `type`, `flake`, `hail` (URLs, je nur wenn vorhanden); `ptype` = {name, legend, note} oder `null`.
 - `time` = Ende des Intervalls, `from` = Beginn. `kind` = `radar` | `nowcast` | `model` (ADR 0003).
 - `nowcast` = {name, run, interval_min, note} oder `null`; Nowcast-Bilder folgen auf das letzte Radarbild, Modellbilder nur danach.
 - Alter der Daten für die Warnung in meteocam (R6): `radar.latest` und `model.run` gegenüber der Uhrzeit des Geräts.
