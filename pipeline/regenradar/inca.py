@@ -33,6 +33,10 @@ KEY_ENV = "INCA_SSH_KEY"  # private key text (OpenSSH format), GitHub secret
 KEY_FILE_ENV = "INCA_SSH_KEY_FILE"  # alternative for local runs: path to the key file
 
 _NAME = re.compile(r"^RP_INCA_(\d{12})\.nc$")
+_TYPE_NAME = re.compile(r"^NT_INCA_(\d{12})\.nc$")
+
+# NT classes (attribute long_name of the NetCDF variable, verified on files – docs/daten.md)
+NT_NONE, NT_RAIN, NT_MIX, NT_SNOW, NT_FREEZING, NT_HAIL = 0, 1, 2, 3, 4, 5
 _UNITS = re.compile(r"^seconds since (\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)")
 
 
@@ -47,6 +51,26 @@ def parse_name(name: str) -> datetime | None:
 def newest(names: list[str]) -> tuple[datetime, str] | None:
     runs = [(t, n) for n in names if (t := parse_name(n)) is not None]
     return max(runs) if runs else None
+
+
+def parse_type_name(name: str) -> datetime | None:
+    """`NT_INCA_202612091625.nc` → 2026-12-09 16:25 UTC."""
+    m = _TYPE_NAME.match(name)
+    if not m:
+        return None
+    return datetime.strptime(m.group(1), "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+
+
+def type_name(run: datetime) -> str:
+    return f"NT_INCA_{run:%Y%m%d%H%M}.nc"
+
+
+def iso_span(runs: dict[datetime, str]) -> str:
+    return f"{min(runs):%Y-%m-%d %H:%M} … {max(runs):%Y-%m-%d %H:%M} UTC"
+
+
+def type_runs(names: list[str]) -> dict[datetime, str]:
+    return {t: n for n in names if (t := parse_type_name(n)) is not None}
 
 
 def fingerprint(key_bytes: bytes) -> str:
@@ -150,6 +174,43 @@ def read_field(data: bytes) -> NowcastField:
     dx, dy = float(x[1] - x[0]), float(y[1] - y[0])
     times = [base + timedelta(seconds=float(s)) for s in secs]
     return NowcastField(base, times, rate, float(x[0]), float(y[0]), dx, dy)
+
+
+@dataclass(frozen=True)
+class TypeField:
+    run: datetime
+    times: list[datetime]
+    cls: np.ndarray  # uint8 NT class 0…5, 255 = no data, shape (steps, rows, cols), row 0 = south
+    x0: float
+    y0: float
+    dx: float
+    dy: float
+    long_name: str
+
+
+def read_type(data: bytes) -> TypeField:
+    """Read an NT_INCA file (precipitation type for RP, same grid and time axis as RP)."""
+    with h5py.File(io.BytesIO(data), "r") as f:
+        x = f["chx"][()].astype(np.float64)
+        y = f["chy"][()].astype(np.float64)
+        secs = f["time"][()].astype(np.float64)
+        m = _UNITS.match(_attr(f["time"].attrs["units"]))
+        if not m:
+            raise ValueError(f"unexpected time units {_attr(f['time'].attrs['units'])!r}")
+        base = datetime.fromisoformat(m.group(1).replace("T", " ")).replace(tzinfo=timezone.utc)
+        nt = f["NT"]
+        long_name = _attr(nt.attrs.get("long_name", ""))
+        raw = nt[()].astype(np.float32)
+        fill = nt.attrs.get("_FillValue")
+    bad = ~np.isfinite(raw) | (raw < 0) | (raw > NT_HAIL)
+    if fill is not None:
+        bad |= raw == np.float32(np.asarray(fill).ravel()[0])
+    cls = np.where(bad, 255, np.rint(np.nan_to_num(raw))).astype(np.uint8)
+    if cls.shape != (len(secs), len(y), len(x)):
+        raise ValueError(f"unexpected NT shape {cls.shape}")
+    dx, dy = float(x[1] - x[0]), float(y[1] - y[0])
+    times = [base + timedelta(seconds=float(s)) for s in secs]
+    return TypeField(base, times, cls, float(x[0]), float(y[0]), dx, dy, long_name)
 
 
 def geometry(field: NowcastField):

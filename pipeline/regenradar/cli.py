@@ -76,6 +76,36 @@ def inca_check() -> int:
     print(f"read {len(data) / 1e6:.1f} MB: {len(fld.times)} steps {iso(fld.times[0])} … {iso(fld.times[-1])}, "
           f"grid {fld.rate.shape[2]}×{fld.rate.shape[1]} @ {fld.dx:.0f} m, max {float(fld.rate[0].max()):.1f} mm/h, "
           f"{time.time() - t0:.1f} s")
+    return type_check()
+
+
+def type_check() -> int:
+    """IB-257: read the NT file of the same run as the newest RP file and print what it holds."""
+    import numpy as np
+
+    with inca.Sftp() as conn:
+        names = conn.names()
+        runs = inca.type_runs(names)
+        print(f"NT files: {len(runs)}" + (f", {inca.iso_span(runs)}" if runs else ""))
+        if not runs:
+            return 1
+        rp = inca.newest(names)
+        run = rp[0] if rp and rp[0] in runs else max(runs)
+        nt = inca.read_type(conn.get(runs[run]))
+        fld = inca.read_field(conn.get(inca.newest(names)[1])) if rp and rp[0] == run else None
+    print(f"NT {runs[run]}: long_name {nt.long_name!r}")
+    print(f"  {len(nt.times)} steps {iso(nt.times[0])} … {iso(nt.times[-1])}, grid {nt.cls.shape[2]}×{nt.cls.shape[1]} "
+          f"x0 {nt.x0:.0f} y0 {nt.y0:.0f} dx {nt.dx:.0f} dy {nt.dy:.0f}")
+    for i in (0, 6, 12, 36, 72):
+        if i < len(nt.times):
+            u, c = np.unique(nt.cls[i], return_counts=True)
+            print(f"  step {i:2d} {iso(nt.times[i])}: " + ", ".join(f"{int(a)}:{int(b)}" for a, b in zip(u, c)))
+    if fld is not None:
+        for i in (0, 12):
+            wet = np.nan_to_num(fld.rate[i]) >= 0.2
+            typed = (nt.cls[i] >= 1) & (nt.cls[i] <= 5)
+            print(f"  step {i}: RP>=0.2 {int(wet.sum())}, typed {int(typed.sum())}, both {int((wet & typed).sum())}, "
+                  f"same grid {fld.x0 == nt.x0 and fld.y0 == nt.y0}")
     return 0
 
 
