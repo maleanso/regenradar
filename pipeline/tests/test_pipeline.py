@@ -32,8 +32,11 @@ def test_radar_only_run_writes_frames_and_index(tmp_path, monkeypatch):
     assert idx["radar"]["latest"] == "2026-11-27T09:55:00Z"
     assert idx["model"] is None
     assert idx["frames"] == [{"time": "2026-11-27T09:55:00Z", "from": "2026-11-27T09:50:00Z",
-                              "kind": "radar", "url": "radar/20261127T0955Z.png"}]
+                              "kind": "radar", "url": "radar/20261127T0955Z.png",
+                              "vec": "vec/radar/20261127T0955Z.json"}]  # IB-397
     assert (tmp_path / "out" / "radar" / "20261127T0955Z.png").read_bytes()[:4] == b"\x89PNG"
+    assert (tmp_path / "out" / "vec" / "radar" / "20261127T0955Z.json").read_bytes()[:2] == b"\x1f\x8b"  # gzip
+    assert idx["vector"]["v"] == 1
     # second run: nothing new
     assert run_once(store, tmp_path / "cache", now=NOW, with_model=False).radar_new == 0
 

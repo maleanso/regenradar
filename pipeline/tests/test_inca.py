@@ -113,7 +113,8 @@ def test_nowcast_frames_follow_the_radar_and_replace_the_model(tmp_path, monkeyp
     idx = json.loads((tmp_path / "out" / "index.json").read_text())
     nc = [f for f in idx["frames"] if f["kind"] == "nowcast"]
     assert nc[0] == {"time": "2026-12-09T16:35:00Z", "from": "2026-12-09T16:30:00Z", "kind": "nowcast",
-                     "url": "nowcast/20261209T1625Z/20261209T1635Z.png"}
+                     "url": "nowcast/20261209T1625Z/20261209T1635Z.png",
+                     "vec": "vec/nowcast/20261209T1625Z/20261209T1635Z.json"}  # IB-397
     assert nc[-1]["time"] == "2026-12-09T22:25:00Z"
     assert idx["nowcast"]["run"] == "2026-12-09T16:25:00Z"
     assert [f["kind"] for f in idx["frames"]][:2] == ["radar", "nowcast"]

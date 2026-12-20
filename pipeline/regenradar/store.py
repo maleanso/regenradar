@@ -11,7 +11,7 @@ INDEX_CACHE = "public, max-age=30, must-revalidate"
 
 
 class Store(Protocol):
-    def put(self, key: str, data: bytes, content_type: str, cache_control: str) -> None: ...
+    def put(self, key: str, data: bytes, content_type: str, cache_control: str, encoding: str | None = None) -> None: ...
     def keys(self, prefix: str) -> set[str]: ...
     def delete(self, keys: list[str]) -> None: ...
 
@@ -20,7 +20,7 @@ class LocalStore:
     def __init__(self, root: Path):
         self.root = Path(root)
 
-    def put(self, key: str, data: bytes, content_type: str, cache_control: str) -> None:
+    def put(self, key: str, data: bytes, content_type: str, cache_control: str, encoding: str | None = None) -> None:
         path = self.root / key
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
@@ -58,8 +58,9 @@ class R2Store:
             region_name="auto",
         )
 
-    def put(self, key: str, data: bytes, content_type: str, cache_control: str) -> None:
-        self.s3.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type, CacheControl=cache_control)
+    def put(self, key: str, data: bytes, content_type: str, cache_control: str, encoding: str | None = None) -> None:
+        extra = {"ContentEncoding": encoding} if encoding else {}
+        self.s3.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type, CacheControl=cache_control, **extra)
 
     def keys(self, prefix: str) -> set[str]:
         out: set[str] = set()

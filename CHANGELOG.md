@@ -5,6 +5,11 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Added
+- IB-397 (meteocam): Niederschlag zusätzlich als Flächen – pro Farbstufe der MeteoSchweiz-Skala Umrisse (Marching Squares auf dem geglätteten Feld, Ecken gerundet, leicht vereinfacht, Viertelpixel), gzip-JSON unter `vec/<gleicher Schlüssel>.json` (Radar, Nowcast, Modell) und `vec/type/…` (Niederschlagstyp als Flächen; Flocken/Hagel bleiben Masken). Nur das Gebiet Schweiz + ca. 30 NM wird nachgezeichnet. `index.json`: `vector` und pro Bild `vec`/`typevec`. Die PNG bleiben während der Umstellung parallel; Aufräumen löscht Umrisse zusammen mit ihrem PNG. Neue Abhängigkeit scikit-image. Lokaler Lauf: 36 Radarbilder, Umrisse ⌀ 14 kB gegenüber PNG ⌀ 52 kB.
+
+## [Unreleased]
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

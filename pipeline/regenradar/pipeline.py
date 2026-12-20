@@ -10,11 +10,13 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, http, icon, inca, ptype, radar, smooth
+from . import __version__, http, icon, inca, ptype, radar, smooth, vector
 from .colors import legend
 from .grid import TargetGrid
 from .render import to_png
 from .store import INDEX_CACHE, PNG_CACHE, Store
+
+VEC_TYPE = "application/json"
 
 SOURCE = "Source: MeteoSwiss"
 DISCLAIMER = "Kein offizielles Flugwetterprodukt – nur für Versuchszwecke."
@@ -58,13 +60,31 @@ def type_key(part: str, t: datetime, run: datetime | None = None) -> str:
     return f"{part}/nowcast/{stamp(run)}/{stamp(t)}.png"
 
 
-def put_type(store: Store, r: ptype.Rendered, t: datetime, run: datetime | None = None) -> int:
+def put_vec(store: Store, png_key: str, data: bytes) -> None:
+    """IB-397: outlines next to the PNG (`vec/<same key>.json`, gzip)."""
+    store.put(vector.vec_key(png_key), data, VEC_TYPE, PNG_CACHE, encoding="gzip")
+
+
+def put_frame(store: Store, key: str, rate: np.ndarray, s: "Settings") -> None:
+    """One precipitation frame: the PNG (old apps) and, with `s.vector`, its outlines (IB-397)."""
+    store.put(key, to_png(rate), "image/png", PNG_CACHE)
+    if s.vector:
+        put_vec(store, key, vector.to_vector(rate, vector.window_for(s.grid) if rate.shape == (s.grid.height, s.grid.width) else None))
+
+
+def put_type(store: Store, r: ptype.Rendered, t: datetime, run: datetime | None = None,
+             cls: np.ndarray | None = None) -> int:
     n = 0
     for part in TYPE_PARTS:
         data = getattr(r, part)
         if data is not None:
             store.put(type_key(part, t, run), data, "image/png", PNG_CACHE)
             n += 1
+    if cls is not None and r.type is not None:  # IB-397: type fill as areas too (flakes/hail stay masks)
+        h, w = cls.shape
+        g = TargetGrid(pixel_m=smooth.PIXEL_M)
+        win = vector.window_for(g) if cls.shape == (g.height, g.width) else None
+        put_vec(store, type_key("type", t, run), vector.encode(w, h, vector.class_layers(cls, ptype.TYPE_COLOURS, window=win)))
     return n
 
 
@@ -81,6 +101,8 @@ class Settings:
     nowcast_max_age: timedelta = timedelta(minutes=45)
     # IB-139: soft edges – 1 km field blurred + bilinear onto a finer grid (looks finer, not more accurate)
     smooth: bool = True
+    # IB-397: outlines per colour step next to every PNG (app draws round edges at every zoom)
+    vector: bool = True
     grid: TargetGrid = field(default_factory=lambda: TargetGrid(pixel_m=smooth.PIXEL_M))
 
 
@@ -150,7 +172,7 @@ def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Rep
                 rep.notes.append(f"radar {f.name}: file time {iso(fld.time)} differs from name")
             rate = render_radar(fld, s, cache)
             if key not in existing:
-                store.put(radar_key(fld.time), to_png(rate), "image/png", PNG_CACHE)
+                put_frame(store, radar_key(fld.time), rate, s)
                 rep.radar_new += 1
         except Exception as exc:  # one broken file must not stop the run
             if not_published_yet(exc, f.time, now):
@@ -164,7 +186,7 @@ def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Rep
             try:
                 tf = src.field(f.time, first_only=True)
                 t = ptype.classify(rate, src.index(tf, s.grid, cache).sample(tf.cls[0]))
-                rep.type_new += put_type(store, ptype.render(t, always_type=True), f.time)
+                rep.type_new += put_type(store, ptype.render(t, always_type=True), f.time, cls=t if s.vector else None)
             except Exception as exc:
                 rep.notes.append(f"type {iso(f.time)}: {exc}")
 
@@ -215,7 +237,7 @@ def update_model(store: Store, now: datetime, s: Settings, cache: Path, rep: Rep
             continue
         prev = load(fr.horizon - 1) if fr.horizon > 1 else None
         rate = icon.hourly(prev, load(fr.horizon))
-        store.put(key, to_png(regrid.apply(rate)), "image/png", PNG_CACHE)
+        put_frame(store, key, regrid.apply(rate), s)
         rep.model_new += 1
     rep.model_run = run
     return run
@@ -278,10 +300,11 @@ def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: R
         if key in existing:
             continue
         rate = step(i)
-        store.put(key, to_png(rate), "image/png", PNG_CACHE)
+        put_frame(store, key, rate, s)
         rep.nowcast_new += 1
         if tf is not None and i < len(tf.times) and tf.times[i] == t:
-            rep.type_new += put_type(store, ptype.render(ptype.classify(rate, idx.sample(tf.cls[i]))), t, fld.run)
+            tc = ptype.classify(rate, idx.sample(tf.cls[i]))
+            rep.type_new += put_type(store, ptype.render(tc), t, fld.run, cls=tc if s.vector else None)
     rep.nowcast_run = fld.run
     return fld.run
 
@@ -297,13 +320,22 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
             if now - s.history <= t <= now:
                 radar_times.append(t)
     tkeys = set().union(*(store.keys(f"{p}/") for p in TYPE_PARTS))
+    vkeys = store.keys("vec/")  # IB-397
+
+    def with_vec(fr: dict) -> dict:
+        v = vector.vec_key(fr["url"])
+        if v in vkeys:
+            fr["vec"] = v
+        if "type" in fr and vector.vec_key(fr["type"]) in vkeys:
+            fr["typevec"] = vector.vec_key(fr["type"])
+        return fr
 
     def with_type(fr: dict, t: datetime, run: datetime | None = None) -> dict:
         for part in TYPE_PARTS:
             k = type_key(part, t, run)
             if k in tkeys:
                 fr[part] = k
-        return fr
+        return with_vec(fr)
 
     for t in sorted(radar_times):
         frames.append(with_type({"time": iso(t), "from": iso(t - timedelta(minutes=5)), "kind": "radar",
@@ -338,7 +370,7 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
                 if end > model_after and end - timedelta(hours=1) < now + s.ahead:
                     ends.append(end)
         for end in sorted(ends):
-            frames.append({"time": iso(end), "from": iso(end - timedelta(hours=1)), "kind": "model", "url": model_key(run, end)})
+            frames.append(with_vec({"time": iso(end), "from": iso(end - timedelta(hours=1)), "kind": "model", "url": model_key(run, end)}))
         model = {"name": "ICON-CH1-EPS (Kontrolllauf)", "run": iso(run), "interval_min": 60,
                  "note": "Stundenmittel aus dem Modell, keine Messung"}
 
@@ -354,6 +386,8 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
         "legend": legend(),
         "unit": "mm/h",
         "smooth": s.smooth,
+        "vector": {"v": vector.VERSION, "note": "Flächen (Umrisse pro Farbstufe) unter frames[].vec / frames[].typevec, gzip-JSON"}
+        if any("vec" in f for f in frames) else None,
         "smooth_note": "Ränder geglättet – sieht feiner aus, ist nicht genauer als die 1-km-Daten" if s.smooth else None,
         "radar": {"latest": iso(max(radar_times)) if radar_times else None, "interval_min": 5,
                   "note": "Momentane Regenrate aus dem Radar-Komposit (PRECIP)"},
@@ -394,9 +428,18 @@ def prune(store: Store, now: datetime, s: Settings, run: datetime | None,
             m = _TYPE_NOWCAST_KEY.match(key)
             if m and (unstamp(m.group(2)) not in keep_runs or unstamp(m.group(3)) < limit):
                 old.append(key)
+    # IB-397: outlines go with their PNG; outlines whose PNG is gone (or never came) go too
+    gone = set(old)
+    vks = store.keys("vec/")
+    if vks:
+        pngs = set().union(*(store.keys(f"{p}/") for p in ("radar", "model", "nowcast", "type")))  # one listing each
+        for vk in vks:
+            pk = vector.png_key(vk)
+            if pk in gone or pk not in pngs:
+                old.append(vk)
     if old:
-        store.delete(sorted(old))
-    return len(old)
+        store.delete(sorted(set(old)))
+    return len(set(old))
 
 
 def run_once(store: Store, cache: Path, now: datetime | None = None, s: Settings | None = None,
