@@ -55,17 +55,11 @@ def test_dry_field_and_noise():
     assert _inside(30, 25, max(doc["l"][0][2], key=len))
 
 
-def test_type_classes_as_areas():
-    cls = np.zeros((60, 60), dtype=np.uint8)
-    cls[10:30, 10:30] = 2
-    doc = vector.decode(vector.encode(60, 60, vector.class_layers(cls, {2: "#CBDBDA", 3: "#A7BDBC"})))
-    assert [(k, c) for k, c, _ in doc["l"]] == [(2, "#CBDBDA")]
-    assert _inside(20, 20, doc["l"][0][2][0]) and not _inside(45, 45, doc["l"][0][2][0])
-
-
 def test_keys():
     assert vector.vec_key("radar/20261127T0955Z.png") == "vec/radar/20261127T0955Z.json"
     assert vector.png_key("vec/nowcast/a/b.json") == "nowcast/a/b.png"
+    assert vector.zone_key("type/nowcast/a/b.png") == "vec/zone/nowcast/a/b.json"
+    assert vector.png_key("vec/zone/nowcast/a/b.json") == "type/nowcast/a/b.png"
 
 
 def test_outlines_are_pruned_with_their_png(tmp_path):
@@ -78,7 +72,61 @@ def test_outlines_are_pruned_with_their_png(tmp_path):
     for k in ("radar/20261127T0500Z.png", "radar/20261127T0955Z.png"):
         st.put(k, b"png", "image/png", "x")
         st.put(vector.vec_key(k), b"v", "application/json", "x", encoding="gzip")
+        st.put(f"type/{k}", b"png", "image/png", "x")
+        st.put(vector.zone_key(f"type/{k}"), b"z", "application/json", "x", encoding="gzip")
     st.put("vec/radar/20261127T0900Z.json", b"v", "application/json", "x")  # orphan (PNG never came)
     prune(st, datetime(2026, 11, 27, 10, 0, tzinfo=timezone.utc), Settings(), None)
-    assert st.keys("vec/") == {"vec/radar/20261127T0955Z.json"}
+    assert st.keys("vec/") == {"vec/radar/20261127T0955Z.json", "vec/zone/radar/20261127T0955Z.json"}
     assert st.keys("radar/") == {"radar/20261127T0955Z.png"}
+
+
+def _area(rings):
+    """Even-odd area of simple, non-crossing rings: holes run the other way round."""
+    return abs(sum(0.5 * (np.dot(r[:, 0], np.roll(r[:, 1], -1)) - np.dot(r[:, 1], np.roll(r[:, 0], -1))) for r in rings))
+
+
+def test_type_zones_reach_beyond_the_rain_and_keep_single_cells():
+    from regenradar import inca, ptype
+
+    nt = np.full((80, 100), inca.NT_RAIN, dtype=np.uint8)
+    nt[:, 40:60] = inca.NT_MIX
+    nt[:, 60:] = inca.NT_SNOW
+    nt[20:24, 10:14] = inca.NT_FREEZING  # one 1 km cell must not vanish
+    nt[50:54, 20:24] = inca.NT_HAIL
+    doc = vector.decode(vector.encode(100, 80, [], vector.zone_layers(ptype.zones(nt), np.ones(nt.shape, bool))))
+    z = {k: (steps, sym, rings) for k, steps, sym, rings in doc["z"]}
+    assert list(z) == ["mix", "snow", "freezing", "hail"]  # painter's order
+    assert z["mix"][1] == z["snow"][1] == "flake" and z["freezing"][1] is None and z["hail"][:2] == ([], "hail")
+    # snow steps point to the rain steps with the same rate (0.2, 1 and 4 mm/h)
+    assert [SCALE[k - 1][0] for k, _ in z["snow"][0]] == [0.2, *ptype.SNOW_STEPS]
+    inside = lambda key, x, y: sum(_inside(x, y, r) for r in z[key][2]) % 2 == 1  # noqa: E731
+    assert inside("mix", 50, 40) and inside("mix", 80, 40)  # nested: includes the snow
+    assert not inside("snow", 50, 40) and inside("snow", 80, 40) and not inside("mix", 30, 40)
+    assert inside("freezing", 12, 22) and inside("hail", 22, 52)
+    assert _area(z["snow"][2]) - 40 * 80 - 16 < 40
+
+
+def test_zones_cover_the_border_of_the_traced_window():
+    from regenradar import inca, ptype
+
+    win = (20, 60, 30, 90)
+    rain = vector.decode(vector.to_vector(np.full((100, 120), 5.0), win))["l"][0][2][0]
+    nt = np.full((100, 120), inca.NT_SNOW, dtype=np.uint8)
+    zone = vector.decode(vector.encode(120, 100, [], vector.zone_layers(ptype.zones(nt), np.ones(nt.shape, bool), win)))["z"][0][3][0]
+    assert (zone.min(axis=0) < rain.min(axis=0) - 2).all() and (zone.max(axis=0) > rain.max(axis=0) + 2).all()
+
+
+def test_zones_stay_near_the_rain():
+    from regenradar import inca, ptype
+
+    nt = np.full((400, 400), inca.NT_SNOW, dtype=np.uint8)
+    wet = np.zeros((400, 400), dtype=bool)
+    wet[190:210, 190:210] = True
+    zone = vector.decode(vector.encode(400, 400, [], vector.zone_layers(ptype.zones(nt), wet)))["z"][0][3]
+    assert len(zone) == 1 and _inside(200, 200, zone[0]) and _inside(200 - vector.ZONE_REACH, 200, zone[0])
+    assert not _inside(60, 200, zone[0])
+    assert vector.zone_layers(ptype.zones(nt), np.zeros((400, 400), dtype=bool)) == []
+
+
+def test_rain_files_have_no_zones():
+    assert "z" not in vector.decode(vector.to_vector(_blob()))

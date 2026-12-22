@@ -42,10 +42,17 @@ type/radar/20261127T0955Z.png               Niederschlagstyp zur Messung (Füllf
 flake/radar/20261127T0955Z.png              Maske Schneeflocken (nur wenn Schnee/Schneeregen)
 hail/radar/20261127T0955Z.png               Maske Hagel (nur wenn Hagel)
 type|flake|hail/nowcast/<lauf>/<zeit>.png   dasselbe zur Prognose (nur wenn Inhalt)
+vec/<radar|nowcast|model>/….json            Regenflächen (Umrisse pro Farbstufe, gzip-JSON, `vector.py`)
+vec/zone/<radar|nowcast>/….json             Zonen des Niederschlagstyps (gzip-JSON, meteocam IB-412)
 ```
 
 Niederschlagstyp (meteocam IB-257, `ptype.py`): Füllbild = Palettenbild, Index 0 transparent, Schnee 3 Stufen, Schneeregen,
 gefrierender Regen (Regen und Hagel transparent). Masken = Palettenbild mit 0 transparent, 1 weiss deckend (für CSS `mask-image`).
+
+Zonen (`z` in `vec/zone/…`): `[[key, [[stufe, farbe], …], symbol, [ring, …]], …]`, gleiche Koordinaten wie die Regenflächen.
+Eine Zone sagt nur, **wo** ein Typ gilt; sie reicht bis ca. 10 km über den Regen hinaus. Gezeichnet wird sie ausschliesslich innerhalb
+der Regenfläche der genannten Farbstufe – der Umriss kommt immer vom Regen. Reihenfolge = Malreihenfolge (Schneeregen ⊃ Schnee ⊃
+gefrierender Regen, Hagel für sich); eine spätere Zone ersetzt die frühere samt Symbol.
 
 PNG: Palettenbild 2970 × 2519 px, Web Mercator, Pixel 360 m (≈ 250 m am Boden; geglättet, siehe unten), Index 0 transparent,
 1–9 = Farbstufen MeteoSchweiz. Dateinamen enthalten die Zeit → `immutable`, werden nie überschrieben.
@@ -77,6 +84,7 @@ PNG: Palettenbild 2970 × 2519 px, Web Mercator, Pixel 360 m (≈ 250 m am Boden
 - `bounds` = Leaflet-Grenzen `[[Süd, West], [Nord, Ost]]` für `L.imageOverlay` (Bild ist bereits Web Mercator).
 - `url` ist relativ zu `index.json`.
 - Frames mit Niederschlagstyp haben zusätzlich `type`, `flake`, `hail` (URLs, je nur wenn vorhanden); `ptype` = {name, legend, note} oder `null`.
+- `vec` = Regenflächen, `typezone` = Zonen des Typs (je nur wenn vorhanden; sonst die PNG verwenden). `typevec` gab es nur in v0.6.0.
 - `time` = Ende des Intervalls, `from` = Beginn. `kind` = `radar` | `nowcast` | `model` (ADR 0003).
 - `nowcast` = {name, run, interval_min, note} oder `null`; Nowcast-Bilder folgen auf das letzte Radarbild, Modellbilder nur danach.
 - Alter der Daten für die Warnung in meteocam (R6): `radar.latest` und `model.run` gegenüber der Uhrzeit des Geräts.

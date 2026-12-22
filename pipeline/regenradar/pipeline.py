@@ -60,31 +60,33 @@ def type_key(part: str, t: datetime, run: datetime | None = None) -> str:
     return f"{part}/nowcast/{stamp(run)}/{stamp(t)}.png"
 
 
-def put_vec(store: Store, png_key: str, data: bytes) -> None:
-    """IB-397: outlines next to the PNG (`vec/<same key>.json`, gzip)."""
-    store.put(vector.vec_key(png_key), data, VEC_TYPE, PNG_CACHE, encoding="gzip")
+def put_vec(store: Store, key: str, data: bytes) -> None:
+    """IB-397: vector file (gzip JSON) under its own key."""
+    store.put(key, data, VEC_TYPE, PNG_CACHE, encoding="gzip")
 
 
 def put_frame(store: Store, key: str, rate: np.ndarray, s: "Settings") -> None:
     """One precipitation frame: the PNG (old apps) and, with `s.vector`, its outlines (IB-397)."""
     store.put(key, to_png(rate), "image/png", PNG_CACHE)
     if s.vector:
-        put_vec(store, key, vector.to_vector(rate, vector.window_for(s.grid) if rate.shape == (s.grid.height, s.grid.width) else None))
+        put_vec(store, vector.vec_key(key), vector.to_vector(rate, vector.window_for(s.grid) if rate.shape == (s.grid.height, s.grid.width) else None))
 
 
 def put_type(store: Store, r: ptype.Rendered, t: datetime, run: datetime | None = None,
-             cls: np.ndarray | None = None) -> int:
+             nt: np.ndarray | None = None, wet: np.ndarray | None = None) -> int:
+    """Type pictures (older apps, fallback) and – with the NT field `nt` – the zones of the type (IB-412)."""
     n = 0
     for part in TYPE_PARTS:
         data = getattr(r, part)
         if data is not None:
             store.put(type_key(part, t, run), data, "image/png", PNG_CACHE)
             n += 1
-    if cls is not None and r.type is not None:  # IB-397: type fill as areas too (flakes/hail stay masks)
-        h, w = cls.shape
+    if nt is not None and wet is not None and r.type is not None:
+        h, w = nt.shape
         g = TargetGrid(pixel_m=smooth.PIXEL_M)
-        win = vector.window_for(g) if cls.shape == (g.height, g.width) else None
-        put_vec(store, type_key("type", t, run), vector.encode(w, h, vector.class_layers(cls, ptype.TYPE_COLOURS, window=win)))
+        win = vector.window_for(g) if nt.shape == (g.height, g.width) else None
+        put_vec(store, vector.zone_key(type_key("type", t, run)),
+                vector.encode(w, h, [], vector.zone_layers(ptype.zones(nt), wet, window=win)))
     return n
 
 
@@ -185,8 +187,10 @@ def update_radar(store: Store, now: datetime, s: Settings, cache: Path, rep: Rep
         if f.time in need_type:
             try:
                 tf = src.field(f.time, first_only=True)
-                t = ptype.classify(rate, src.index(tf, s.grid, cache).sample(tf.cls[0]))
-                rep.type_new += put_type(store, ptype.render(t, always_type=True), f.time, cls=t if s.vector else None)
+                nt = src.index(tf, s.grid, cache).sample(tf.cls[0])
+                t = ptype.classify(rate, nt)
+                rep.type_new += put_type(store, ptype.render(t, always_type=True), f.time,
+                                         nt=nt if s.vector else None, wet=ptype.wet(rate))
             except Exception as exc:
                 rep.notes.append(f"type {iso(f.time)}: {exc}")
 
@@ -303,8 +307,10 @@ def update_nowcast(store: Store, now: datetime, s: Settings, cache: Path, rep: R
         put_frame(store, key, rate, s)
         rep.nowcast_new += 1
         if tf is not None and i < len(tf.times) and tf.times[i] == t:
-            tc = ptype.classify(rate, idx.sample(tf.cls[i]))
-            rep.type_new += put_type(store, ptype.render(tc), t, fld.run, cls=tc if s.vector else None)
+            nt = idx.sample(tf.cls[i])
+            tc = ptype.classify(rate, nt)
+            rep.type_new += put_type(store, ptype.render(tc), t, fld.run,
+                                     nt=nt if s.vector else None, wet=ptype.wet(rate))
     rep.nowcast_run = fld.run
     return fld.run
 
@@ -326,8 +332,11 @@ def build_index(store: Store, now: datetime, s: Settings, run: datetime | None,
         v = vector.vec_key(fr["url"])
         if v in vkeys:
             fr["vec"] = v
-        if "type" in fr and vector.vec_key(fr["type"]) in vkeys:
-            fr["typevec"] = vector.vec_key(fr["type"])
+        if "type" in fr:
+            if vector.zone_key(fr["type"]) in vkeys:  # IB-412
+                fr["typezone"] = vector.zone_key(fr["type"])
+            elif vector.vec_key(fr["type"]) in vkeys:  # written by v0.6.0, gone 3 h after the update
+                fr["typevec"] = vector.vec_key(fr["type"])
         return fr
 
     def with_type(fr: dict, t: datetime, run: datetime | None = None) -> dict:

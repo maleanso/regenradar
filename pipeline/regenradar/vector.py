@@ -10,6 +10,12 @@ File format (JSON, gzip-compressed, `Content-Encoding: gzip`):
     {"v": 1, "w": W, "h": H, "q": 4, "l": [[k, colour, [ring, …]], …]}
     ring = flat int list [x0, y0, dx1, dy1, …] in 1/q pixel, delta-coded; x right, y down; pixel
     (0, 0) = north-west corner of the target grid (same raster and bounds as the PNG frames).
+
+Zone files (`vec/zone/…`, precipitation type, meteocam IB-412) have an empty "l" and instead:
+    "z": [[key, [[step, colour], …], symbol, [ring, …]], …]
+A zone says where a precipitation type applies. Zones reach beyond the rain on purpose: the app paints them
+only INSIDE the rain areas of the frame (step = colour step k of the rain file), so type and rain share one
+outline by construction. Painter's order: a later zone replaces the earlier ones, symbol included.
 """
 
 from __future__ import annotations
@@ -45,15 +51,16 @@ def _chaikin(ring: np.ndarray, n: int) -> np.ndarray:
     return np.vstack([p, p[:1]])
 
 
-def _encode(ring: np.ndarray, off: tuple[int, int] = (0, 0)) -> list[int] | None:
+def _encode(ring: np.ndarray, off: tuple[int, int] = (0, 0), tolerance: float = TOLERANCE,
+            passes: int = CHAIKIN) -> list[int] | None:
     """(row, col) contour points → delta-coded [x, y, dx, dy, …] in 1/Q pixel; None when too small."""
     if len(ring) < 4:
         return None
     # the 1 km source cells leave a staircase (~3 px period) even after bilinear resampling:
     # rounding the corners (Chaikin) makes the outline as soft as the MeteoSwiss app – shape and
     # size stay, small showers stay (unlike a stronger blur of the field)
-    ring = _chaikin(ring, CHAIKIN)
-    ring = measure.approximate_polygon(ring, tolerance=TOLERANCE)
+    ring = _chaikin(ring, passes)
+    ring = measure.approximate_polygon(ring, tolerance=tolerance)
     if len(ring) < 4:
         return None
     y, x = ring[:, 0] + off[0], ring[:, 1] + off[1]
@@ -103,24 +110,44 @@ def layers(rate: np.ndarray, window: tuple[int, int, int, int] | None = None) ->
     return out
 
 
-def class_layers(cls: np.ndarray, colours: dict[int, str], sigma: float = 0.8,
-                 window: tuple[int, int, int, int] | None = None) -> list[list]:
-    """Areas of a class image (e.g. precipitation type): one softened mask per class, traced at 0.5."""
-    cls, off = _crop(cls, window)
+ZONE_STEP = 2  # zones are traced on every 2nd pixel (720 m, the type cells are 1 km) – 4x fewer pixels
+ZONE_SIGMA = 0.75  # in zone pixels: rounds the type cells; a single 1 km cell stays above 0.5 and survives
+ZONE_PAD = 8  # pixels: zones end outside the traced rain window, so rain at its border is covered too
+# Zones exist only this far (pixels, ~10 km) around the rain: borders in dry areas are never seen. The margin
+# lets a rain frame borrow the zones of a neighbour frame (the type lags one step behind the radar).
+ZONE_REACH = 40
+ZONE_TOLERANCE = 0.6  # pixels (~150 m), a border between types is not known any better
+
+
+def zone_layers(zones: list[tuple[str, list[list], str | None, np.ndarray]], wet: np.ndarray,
+                window: tuple[int, int, int, int] | None = None) -> list[list]:
+    """[(key, [[step, colour], …], symbol, mask), …] → the `z` part (masks traced at 0.5 after softening)."""
+    h, w = wet.shape
+    r0, r1, c0, c1 = window or (0, h, 0, w)
+    pad = (max(0, r0 - ZONE_PAD), min(h, r1 + ZONE_PAD), max(0, c0 - ZONE_PAD), min(w, c1 + ZONE_PAD))
+    small, off = _crop(wet, pad)
+    small = ndimage.maximum_filter(small, size=ZONE_STEP + 1)[::ZONE_STEP, ::ZONE_STEP]  # keeps the tiniest shower
+    near = ndimage.maximum_filter(small, size=2 * (ZONE_REACH // ZONE_STEP) + 1)
     out = []
-    for k, colour in colours.items():
-        m = cls == k
+    for key, steps, symbol, mask in zones:
+        m = _crop(mask, pad)[0][::ZONE_STEP, ::ZONE_STEP] & near
         if not m.any():
             continue
-        soft = ndimage.gaussian_filter(m.astype(np.float32), sigma) if sigma else m.astype(np.float32)
-        rings = _rings(soft, 0.5, off)
+        soft = np.pad(ndimage.gaussian_filter(m.astype(np.float32), ZONE_SIGMA), 1, constant_values=-1.0)
+        rings = []
+        for c in measure.find_contours(soft, 0.5):
+            enc = _encode((c - 1) * ZONE_STEP + 1, off, ZONE_TOLERANCE, passes=2)  # back to padded full-grid coordinates
+            if enc is not None:
+                rings.append(enc)
         if rings:
-            out.append([k, colour, rings])
+            out.append([key, steps, symbol, rings])
     return out
 
 
-def encode(w: int, h: int, lay: list[list]) -> bytes:
+def encode(w: int, h: int, lay: list[list], zones: list[list] | None = None) -> bytes:
     doc = {"v": VERSION, "w": w, "h": h, "q": Q, "l": lay}
+    if zones is not None:
+        doc["z"] = zones
     return gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), compresslevel=9, mtime=0)
 
 
@@ -148,8 +175,13 @@ def decode(data: bytes) -> dict:
     """Inverse of `encode` (tests and checks): rings back to absolute pixel coordinates."""
     doc = json.loads(gzip.decompress(data))
     q = doc["q"]
+    def absolute(rings):
+        return [np.cumsum(np.array(r, dtype=np.int64).reshape(-1, 2), axis=0) / q for r in rings]
+
     for lay in doc["l"]:
-        lay[2] = [np.cumsum(np.array(r, dtype=np.int64).reshape(-1, 2), axis=0) / q for r in lay[2]]
+        lay[2] = absolute(lay[2])
+    for z in doc.get("z", []):
+        z[3] = absolute(z[3])
     return doc
 
 
@@ -159,6 +191,15 @@ def vec_key(png_key: str) -> str:
     return f"vec/{png_key[:-4]}{KEY_SUFFIX}"
 
 
+def zone_key(type_key: str) -> str:
+    """`type/radar/…png` → `vec/zone/radar/…json` (own prefix: `vec/type/…` were outlines until v0.6.0)."""
+    assert type_key.startswith("type/") and type_key.endswith(".png")
+    return f"vec/zone/{type_key[5:-4]}{KEY_SUFFIX}"
+
+
 def png_key(vkey: str) -> str:
+    """PNG a vector file belongs to (inverse of `vec_key` and `zone_key`)."""
     assert vkey.startswith("vec/") and vkey.endswith(KEY_SUFFIX)
+    if vkey.startswith("vec/zone/"):
+        return f"type/{vkey[9:-len(KEY_SUFFIX)]}.png"
     return f"{vkey[4:-len(KEY_SUFFIX)]}.png"

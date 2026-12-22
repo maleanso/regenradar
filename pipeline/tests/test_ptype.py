@@ -6,7 +6,7 @@ import h5py
 import numpy as np
 from PIL import Image
 
-from regenradar import inca, pipeline, ptype
+from regenradar import inca, pipeline, ptype, vector
 from regenradar.pipeline import radar_key, run_once, type_key
 from regenradar.store import LocalStore
 
@@ -81,6 +81,8 @@ def test_render_parts():
     empty = ptype.render(np.zeros((2, 2), np.uint8))
     assert empty.type is None and empty.flake is None and empty.hail is None
     assert ptype.render(np.zeros((2, 2), np.uint8), always_type=True).type is not None
+    only_hail = ptype.render(np.full((2, 2), ptype.T_HAIL, np.uint8))
+    assert only_hail.type is not None and only_hail.hail is not None  # the hail zone hangs on the type file
 
 
 def test_nowcast_writes_type_frames_and_index(tmp_path, monkeypatch):
@@ -97,6 +99,10 @@ def test_nowcast_writes_type_frames_and_index(tmp_path, monkeypatch):
     assert nc[0]["type"] == type_key("type", t, RUN) == "type/nowcast/20261209T1625Z/20261209T1635Z.png"
     assert nc[0]["flake"] == "flake/nowcast/20261209T1625Z/20261209T1635Z.png" and "hail" not in nc[0]
     assert idx["ptype"]["legend"][0]["key"] == "mix"
+    # IB-412: the zones of the type
+    assert nc[0]["typezone"] == "vec/zone/nowcast/20261209T1625Z/20261209T1635Z.json" and "typevec" not in nc[0]
+    doc = vector.decode((tmp_path / "out" / nc[0]["typezone"]).read_bytes())
+    assert [z[0] for z in doc["z"]] == ["snow"]
     # a later run replaces the old one; type files of runs no longer kept are pruned
     for m in (10, 20, 30):
         r = RUN + timedelta(minutes=m)

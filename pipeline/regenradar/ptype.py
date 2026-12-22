@@ -23,7 +23,7 @@ from pyproj import Transformer
 from scipy import ndimage
 
 from . import inca
-from .colors import THRESHOLDS
+from .colors import SCALE, THRESHOLDS
 from .grid import TargetGrid
 
 # classes of the rendered type image (index of the palette PNG)
@@ -93,18 +93,50 @@ class TypeIndex:
         return fill_nearest(cls2d)[self.row, self.col]
 
 
+def wet(rate: np.ndarray) -> np.ndarray:
+    """Pixels shown as precipitation (first colour step or more)."""
+    return np.nan_to_num(rate, nan=0.0) >= THRESHOLDS[0]
+
+
 def classify(rate: np.ndarray, nt: np.ndarray) -> np.ndarray:
     """Rate (mm/h, target grid, NaN = no data) + NT class (target grid) → type image classes T_*."""
-    wet = np.nan_to_num(rate, nan=0.0) >= THRESHOLDS[0]
+    wet_ = wet(rate)
     out = np.zeros(rate.shape, dtype=np.uint8)
-    snow = wet & (nt == inca.NT_SNOW)
+    snow = wet_ & (nt == inca.NT_SNOW)
     r = np.nan_to_num(rate, nan=0.0)
     out[snow] = T_SNOW1
     out[snow & (r >= SNOW_STEPS[0])] = T_SNOW2
     out[snow & (r >= SNOW_STEPS[1])] = T_SNOW3
-    out[wet & (nt == inca.NT_MIX)] = T_MIX
-    out[wet & (nt == inca.NT_FREEZING)] = T_FREEZING
-    out[wet & (nt == inca.NT_HAIL)] = T_HAIL
+    out[wet_ & (nt == inca.NT_MIX)] = T_MIX
+    out[wet_ & (nt == inca.NT_FREEZING)] = T_FREEZING
+    out[wet_ & (nt == inca.NT_HAIL)] = T_HAIL
+    return out
+
+
+def _rain_step(rate: float) -> int:
+    """Colour step (1-based, as in vector.layers) that starts at this rate."""
+    return [lo for lo, _ in SCALE].index(rate) + 1
+
+
+def zones(nt: np.ndarray) -> list[tuple[str, list[list], str | None, np.ndarray]]:
+    """IB-412: where each type applies, from the gap-free NT field (`TypeIndex.sample`), rain or not.
+
+    Snow-rain, snow and freezing rain are nested (each mask includes the following ones), so no seam of rain
+    colour can show between neighbours; hail stands alone and keeps the rain colours. The snow steps start at
+    the same rates as rain steps, so the app reuses the outlines of those steps."""
+    mix, snow, freezing = (nt == c for c in (inca.NT_MIX, inca.NT_SNOW, inca.NT_FREEZING))
+    snow_steps = [[1, TYPE_COLOURS[T_SNOW1]], [_rain_step(SNOW_STEPS[0]), TYPE_COLOURS[T_SNOW2]],
+                  [_rain_step(SNOW_STEPS[1]), TYPE_COLOURS[T_SNOW3]]]
+    out = []
+    if mix.any():
+        out.append(("mix", [[1, TYPE_COLOURS[T_MIX]]], "flake", mix | snow | freezing))
+    if snow.any():
+        out.append(("snow", snow_steps, "flake", snow | freezing))
+    if freezing.any():
+        out.append(("freezing", [[1, TYPE_COLOURS[T_FREEZING]]], None, freezing))
+    hail = nt == inca.NT_HAIL
+    if hail.any():
+        out.append(("hail", [], "hail", hail))
     return out
 
 
@@ -143,12 +175,12 @@ class Rendered:
 
 def render(t: np.ndarray, always_type: bool = False) -> Rendered:
     """Encode one frame; a part without content is None (not written) – except the type image when
-    `always_type` (radar frames: marks the frame as done)."""
+    `always_type` (radar frames: marks the frame as done) or with hail only (its outlines hang on it, IB-412)."""
     fill = (t != T_NONE) & (t != T_HAIL)
     flakes = (t >= T_SNOW1) & (t <= T_MIX)
     hail = t == T_HAIL
     return Rendered(
-        type_png(t) if (fill.any() or always_type) else None,
+        type_png(t) if (fill.any() or hail.any() or always_type) else None,
         mask_png(flakes) if flakes.any() else None,
         mask_png(hail) if hail.any() else None,
     )
