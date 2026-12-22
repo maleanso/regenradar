@@ -5,6 +5,8 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-22
+
 ### Added
 - meteocam IB-412: Niederschlagstyp als **Zonen** (`vec/zone/…`, im Index `typezone`): wo Schneeregen, Schnee, gefrierender Regen und Hagel gelten, bis ca. 10 km über den Regen hinaus. Die App malt sie nur in die Regenflächen desselben Bildes – Typ und Regen haben damit immer denselben Umriss, auch wenn das neuste Bild den Typ vom Bild davor übernimmt.
 
