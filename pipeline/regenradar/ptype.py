@@ -32,13 +32,14 @@ T_NONE, T_SNOW1, T_SNOW2, T_SNOW3, T_MIX, T_FREEZING, T_HAIL = range(7)
 # snow steps by precipitation rate (mm/h): < 1 light, 1 … < 4 medium, ≥ 4 strong
 SNOW_STEPS = (1.0, 4.0)
 
-# Colours: MeteoSwiss app legend «Niederschlagstyp» measured 13.12.2026 (docs/daten.md).
-# Snow medium = MeteoSwiss #CBDBDA, light/strong derived; freezing rain deliberately a warning colour (Chris).
+# Colours: hue as on the MeteoSwiss app map, measured 27.12.2026 – darker than its legend (meteocam IB-490,
+# docs/daten.md). The snow steps are spread so they stay apart at 40 % opacity; freezing rain is deliberately a
+# warning colour (Chris).
 TYPE_COLOURS: dict[int, str] = {
-    T_SNOW1: "#E2ECEB",
-    T_SNOW2: "#CBDBDA",
-    T_SNOW3: "#A7BDBC",
-    T_MIX: "#ADE7FC",
+    T_SNOW1: "#C6CCD4",
+    T_SNOW2: "#A9B2BE",
+    T_SNOW3: "#8791A1",
+    T_MIX: "#75B0CD",
     T_FREEZING: "#FF2E9A",
 }
 

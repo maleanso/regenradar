@@ -73,7 +73,7 @@ def test_render_parts():
     img = Image.open(io.BytesIO(r.type)).convert("RGBA")
     px = [img.getpixel((i, 0)) for i in range(4)]
     assert px[0][3] == 0 and px[2][3] == 0  # none and hail transparent in the fill
-    assert px[1][:3] == (0xCB, 0xDB, 0xDA) and px[3][:3] == (0xFF, 0x2E, 0x9A)
+    assert px[1][:3] == (0xA9, 0xB2, 0xBE) and px[3][:3] == (0xFF, 0x2E, 0x9A)
     flake = Image.open(io.BytesIO(r.flake)).convert("RGBA")
     assert [flake.getpixel((i, 0))[3] for i in range(4)] == [0, 255, 0, 0]
     hail = Image.open(io.BytesIO(r.hail)).convert("RGBA")

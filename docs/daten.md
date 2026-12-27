@@ -219,13 +219,15 @@ bekommen den Typ der nächsten typisierten Zelle. Nur Pixel mit Regenrate ≥ 0,
 ### Farben Niederschlagstyp
 
 Quelle: Legende «Niederschlagstyp» der MeteoSwiss-App, Screenshot von Chris am 13.12.2026, per Pixel gemessen (einheitliche Flächen).
+Seit v0.7.1 (meteocam IB-490, Entscheid Chris 27.12.2026) dunkler: Auf der Karte der MeteoSwiss-App sind Schnee (`#B3BDC8`) und Schneeregen (`#65A9CB`)
+dunkler als in der Legende (gemessen in einer Bildschirmaufnahme vom 27.12.2026). Die drei Schneestufen sind so gewählt, dass sie auch bei 40 % Deckkraft unterscheidbar bleiben.
 
-| Typ | MeteoSchweiz | regenradar | Bemerkung |
+| Typ | MeteoSchweiz (Legende) | regenradar | Bemerkung |
 |---|---|---|---|
-| Schneeregen | `#ADE7FC` | `#ADE7FC` | weisse Flocken (Maske `flake`) |
-| Schnee leicht (< 1 mm/h) | – | `#E2ECEB` | abgeleitet, weisse Flocken |
-| Schnee mittel (1 … < 4 mm/h) | `#CBDBDA` | `#CBDBDA` | weisse Flocken |
-| Schnee stark (≥ 4 mm/h) | – | `#A7BDBC` | abgeleitet, weisse Flocken |
+| Schneeregen | `#ADE7FC` | `#75B0CD` | weisse Flocken (Maske `flake`) |
+| Schnee leicht (< 1 mm/h) | – | `#C6CCD4` | abgeleitet, weisse Flocken |
+| Schnee mittel (1 … < 4 mm/h) | `#CBDBDA` | `#A9B2BE` | weisse Flocken |
+| Schnee stark (≥ 4 mm/h) | – | `#8791A1` | abgeleitet, weisse Flocken |
 | Gefrierender Regen | `#A4C5FA` | **`#FF2E9A`** | bewusst Warnfarbe (Entscheid Chris 13.12.2026) |
 | Hagel | keine Typ-Farbe | transparent | Regenfarbe bleibt sichtbar, Hagelkörner (Maske `hail`) |
 | Regen | – | transparent | Regenebene mit Intensitätsfarben darunter |
