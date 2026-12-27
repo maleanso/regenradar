@@ -5,6 +5,11 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-27
+
+### Changed
+- meteocam IB-490: Schnee und Schneeregen dunkler, näher an der Karte der MeteoSwiss-App: Schnee leicht `#C6CCD4`, mittel `#A9B2BE`, stark `#8791A1`, Schneeregen `#75B0CD`. Gefrierender Regen und Regen unverändert. Schon gerechnete Bilder behalten die alten Farben, bis sie nach 3 Stunden wegfallen.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
